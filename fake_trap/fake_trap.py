@@ -1,4 +1,4 @@
-"""A pretend ESP32. It sends the same messages as the real trap (IMPLEMENTATION.md, section 4).
+"""A pretend ESP32. It sends the same messages as the real trap.
 
 Example: python fake_trap/fake_trap.py --scenario normal
 """

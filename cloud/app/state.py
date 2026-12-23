@@ -1,7 +1,7 @@
 """Builds what the dashboard shows from the newest reading."""
 from datetime import datetime
 
-MISSED_BEFORE_OFFLINE = 3
+MISSED_BEFORE_OFFLINE = 3  # design choice: one or two lost messages are normal on Wi-Fi
 
 
 def forecast_blockers(online, cleaned):

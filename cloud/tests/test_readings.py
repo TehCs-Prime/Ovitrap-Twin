@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-# Copied from IMPLEMENTATION.md, section 4.1.
+# The agreed example message.
 EXAMPLE = {
     "device_id": "trap-01", "seq": 1042, "uptime_ms": 5210000,
     "raw": {

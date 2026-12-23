@@ -1,12 +1,15 @@
-"""Sensor cleaning rules (IMPLEMENTATION.md, section 5).
+"""Sensor cleaning rules.
 
 For each sensor: reject impossible samples, then take the median of the rest.
 """
 from statistics import median
 
-MIN_VALID_SAMPLES = 2
+MIN_VALID_SAMPLES = 2  # one sample alone cannot be checked against another
 
 # name: (lowest possible, highest possible, difference allowed between trap and server)
+# Water: liquid above 0 C; 60 C is a design choice, far above any trap or our 38 C demo.
+# Air: the DHT11 measures 0 to 50 C. Humidity: a percentage. Level: the ESP32 reads 12 bits.
+# Allowed difference: one step of rounding, 0.1 C for temperature and 1 for whole numbers.
 LIMITS = {
     "water_temp_c": (0, 60, 0.1),
     "air_temp_c": (0, 50, 0.1),
@@ -20,9 +23,9 @@ def reject_reason(name, value):
     if value is None:
         return "no reading"
     if name == "water_temp_c" and value == -127:
-        return "probe disconnected"
+        return "probe disconnected"  # the DS18B20 library returns -127 for this
     if name == "water_temp_c" and value == 85:
-        return "probe start-up value"
+        return "probe start-up value"  # the DS18B20 holds 85 until its first measurement
     low, high, _ = LIMITS[name]
     if not low <= value <= high:
         return f"outside {low} to {high}"

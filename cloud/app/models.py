@@ -1,4 +1,4 @@
-"""Message formats between the trap and the cloud (IMPLEMENTATION.md, section 4)."""
+"""Message formats between the trap and the cloud."""
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
