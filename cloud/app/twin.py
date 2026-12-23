@@ -1,0 +1,165 @@
+"""Digital twin of the Aedes population around the trap.
+
+All past environmental readings + the natural life cycle = the current population.
+Egg -> larva -> pupa -> adult -> new eggs, moved forward one hour at a time.
+
+The real population is unknown, so the twin starts at 100 and only its percentages mean anything.
+
+Sources
+  Valdez:   Valdez et al. 2017, arXiv 1711.07164, equation S2 and Table S3
+  Mordecai: Mordecai et al. 2017, doi 10.1371/journal.pntd.0005568, S2 Text, Table B
+  Schmidt:  Schmidt et al. 2018, doi 10.1186/s13071-018-2808-6, Additional file 3
+"""
+import math
+
+import numpy as np
+
+HOUR = 1 / 24  # all rates are per day
+# Our choice: small steps inside each young stage, so that they do not all grow up at random times.
+STEPS = 10
+EGG, LARVA, PUPA = (slice(i * STEPS, (i + 1) * STEPS) for i in range(3))
+NEW_ADULT, LAYING_ADULT = 3 * STEPS, 3 * STEPS + 1  # new adults have not laid eggs yet
+FEMALE_SHARE = 0.5  # our choice: half of the adults are female
+
+
+# --- Formulas from the papers -----------------------------------------------
+
+def growth_rate(temperature, r, ha, hh, half):
+    """Share of a stage completed per day (Valdez). 1 / rate = days in the stage."""
+    kelvin, gas = temperature + 273.15, 1.987
+    return (r * kelvin / 298 * math.exp(ha / gas * (1 / 298 - 1 / kelvin))
+            / (1 + math.exp(hh / gas * (1 / half - 1 / kelvin))))
+
+
+def egg_growth(t):
+    return growth_rate(t, 0.24, 10798, 100000, 14184)
+
+
+def larva_growth(t):
+    return growth_rate(t, 0.2088, 26018, 55990, 304.6)
+
+
+def pupa_growth(t):
+    return growth_rate(t, 0.384, 14931, -472379, 148)
+
+
+def briere(t, c, low, high):
+    return c * t * (t - low) * math.sqrt(high - t) if low < t < high else 0.0
+
+
+def quadratic(t, c, low, high):
+    return max(0.0, c * (t - low) * (high - t))
+
+
+def egg_to_adult_survival(t):
+    return quadratic(t, 0.00599, 13.56, 38.29)  # Mordecai pEA
+
+
+def adult_life_days(t):
+    return quadratic(t, 0.148, 9.16, 37.73)  # Mordecai lf
+
+
+def eggs_per_female_per_day(t):
+    return briere(t, 0.00856, 14.58, 34.61)  # Mordecai EFD
+
+
+def egg_laying_cycles_per_day(t):
+    return briere(t, 0.000202, 13.35, 40.08)  # Mordecai a
+
+
+def dryness(t, humidity):
+    """Saturation vapour pressure deficit in kPa: how strongly the air dries things out."""
+    return 0.6108 * math.exp(17.27 * t / (t + 237.3)) * (1 - humidity / 100)
+
+
+def dryness_risk(t, humidity):
+    """Adult death risk compared with fully humid air (Schmidt, Aedes aegypti)."""
+    d = dryness(t, humidity)
+
+    def above(knot):
+        return max(d - knot, 0) ** 3
+
+    return math.exp(2.231304 * d - 1.301778 * above(0.127279) + 2.670574 * above(0.633498)
+                    - 1.368082 * above(1.11352) - 0.0007133561 * above(3.823))
+
+
+# --- One hour of life --------------------------------------------------------
+
+def life_table(water, air, humidity, normal_humidity):
+    """Rates of change per day between all the groups, without crowding."""
+    size = 3 * STEPS + 2
+    table = np.zeros((size, size))  # table[to, from]
+
+    # Young stages live in the water. Mordecai gives survival from egg to adult; we spread those
+    # deaths evenly over the whole growing time.
+    growth = [egg_growth(water), larva_growth(water), pupa_growth(water)]
+    survival = max(egg_to_adult_survival(water), 1e-6)  # 0 would mean endless deaths per hour
+    young_deaths = -math.log(survival) / sum(1 / g for g in growth)
+    for stage, rate in enumerate(growth):
+        for step in range(stage * STEPS, (stage + 1) * STEPS):
+            table[step, step] -= STEPS * rate + young_deaths
+            table[step + 1, step] += STEPS * rate
+
+    # Adults live in the air. The papers' lab humidity is already inside adult_life_days, so only
+    # the difference from the site's normal humidity is added.
+    life = max(adult_life_days(air), 1)  # at least a day, so an hour step stays stable
+    deaths = dryness_risk(air, humidity) / dryness_risk(air, normal_humidity) / life
+    first_laying = egg_laying_cycles_per_day(air)
+    table[NEW_ADULT, NEW_ADULT] -= first_laying + deaths
+    table[LAYING_ADULT, NEW_ADULT] += first_laying
+    table[LAYING_ADULT, LAYING_ADULT] -= deaths
+    table[0, LAYING_ADULT] += FEMALE_SHARE * eggs_per_female_per_day(air)
+    return table
+
+
+class Twin:
+    """Give it the site's normal readings once, then one `hour` after another."""
+
+    def __init__(self, normal_readings):
+        """normal_readings: hourly (water, air, humidity). The population is assumed steady there.
+
+        In a laboratory mosquitoes always increase. Outside, crowding, predators and lack of food
+        hold them back. We do not measure those, so extra larval deaths are set to the amount that
+        keeps the population steady in normal weather.
+        """
+        readings = np.array(normal_readings, dtype=float)
+        self.normal_humidity = float(readings[:, 2].mean())
+        table = np.mean([life_table(*r, self.normal_humidity) for r in readings], axis=0)
+        larvae = np.zeros(len(table))
+        larvae[LARVA] = 1
+
+        low, high = 0.0, 50.0  # deaths per day; 50 would kill nearly all larvae within hours
+        for _ in range(60):
+            middle = (low + high) / 2
+            values, vectors = np.linalg.eig(table - np.diag(larvae * middle))
+            growing = values.real.max() > 0
+            low, high = (middle, high) if growing else (low, middle)
+        self.extra_deaths = middle
+        people = np.abs(vectors[:, values.real.argmax()].real)
+        self.groups = 100 * people / people.sum()
+        self.normal_larvae = self.groups[LARVA].sum()
+        self.eggs_laid = 0.0  # since the start, on the same scale as the population
+
+    def hour(self, water, air, humidity):
+        """Move the population forward one hour using that hour's average readings."""
+        table = life_table(water, air, humidity, self.normal_humidity)
+        # Crowding: twice the normal number of larvae means twice the extra deaths.
+        crowding = self.extra_deaths * self.groups[LARVA].sum() / self.normal_larvae
+        table[LARVA, LARVA] -= np.eye(STEPS) * crowding
+        self.eggs_laid += HOUR * table[0, LAYING_ADULT] * self.groups[LAYING_ADULT]
+        self.groups = np.maximum(self.groups + HOUR * table @ self.groups, 0)
+
+    def stages(self):
+        """Size of each stage. The whole population was 100 at the start."""
+        return {
+            "egg": float(self.groups[EGG].sum()),
+            "larva": float(self.groups[LARVA].sum()),
+            "pupa": float(self.groups[PUPA].sum()),
+            "adult": float(self.groups[NEW_ADULT:].sum()),
+        }
+
+    def shares(self):
+        """Percentage of the population in each stage. Adds up to 100."""
+        stages = self.stages()
+        total = sum(stages.values())
+        return {name: 100 * size / total if total else 0.0 for name, size in stages.items()}
