@@ -141,7 +141,6 @@ class Twin:
         people = np.abs(vectors[:, values.real.argmax()].real)
         self.groups = 100 * people / people.sum()
         self.normal_larvae = self.groups[LARVA].sum()
-        self.eggs_laid = 0.0  # since the start, on the same scale as the population
 
     def hour(self, water, air, humidity):
         """Move the population forward one hour using that hour's average readings."""
@@ -149,7 +148,6 @@ class Twin:
         # Crowding: twice the normal number of larvae means twice the extra deaths.
         crowding = self.extra_deaths * self.groups[LARVA].sum() / self.normal_larvae
         table[LARVA, LARVA] -= np.eye(STEPS) * crowding
-        self.eggs_laid += HOUR * table[0, LAYING_ADULT] * self.groups[LAYING_ADULT]
         self.groups = np.maximum(self.groups + HOUR * table @ self.groups, 0)
 
     def stages(self):
