@@ -21,7 +21,9 @@ def test_example_message_and_reply(server):
     assert reply.status_code == 200
     assert reply.json() == {
         "ok": True, "server_time": "2026-12-28T10:00:00+08:00", "interval_s": 5,
-        "commands": [{"id": first, "type": "SET_LED", "value": "red"}, {"id": second, "type": "DRAIN"}],
+        "commands": [{"id": first, "type": "SET_LED", "value": "red"}, {"id": second, "type": "DRAIN"},
+                     # The server adds this itself: the trap is fine, but its LED is off.
+                     {"id": "cmd-0003", "type": "SET_LED", "value": "green"}],
     }
 
 
@@ -52,7 +54,8 @@ def test_command_repeats_until_done(server):
 
     def sent(last_id):
         reply = server.post(EXAMPLE | {"last_command_id": last_id}).json()
-        return [c["id"] for c in reply["commands"]]
+        # Leave out the LED commands that the server adds itself.
+        return [c["id"] for c in reply["commands"] if c["id"] in (done, later, other)]
 
     assert sent(None) == [done, later]
     assert sent(None) == [done, later]

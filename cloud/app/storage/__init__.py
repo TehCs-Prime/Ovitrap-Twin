@@ -17,6 +17,24 @@ class Storage(Protocol):
     def pending_commands(self, device_id: str) -> list[dict]:
         """Commands not done yet, oldest first."""
 
+    def save_twin(self, record: dict) -> None:
+        """Replace the saved population twin."""
+
+    def load_twin(self) -> dict | None:
+        """The saved population twin, or None if past weather was never loaded."""
+
+    def save_trap(self, record: dict | None) -> None:
+        """Replace the saved record of our trap. None starts again from nothing."""
+
+    def load_trap(self) -> dict | None:
+        """The saved record of our trap, or None."""
+
+    def save_photo(self, photo_id: str, steps: dict[str, bytes]) -> None:
+        """Keep the PNG picture of each processing step."""
+
+    def photo_step(self, photo_id: str, step: str) -> bytes | None:
+        """One PNG picture, or None if there is no such picture."""
+
 
 def get_storage(settings) -> Storage:
     if settings.storage == "local":

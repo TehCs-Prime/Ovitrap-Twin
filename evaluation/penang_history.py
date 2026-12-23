@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE.parent / "cloud"))
 from app.twin import Twin  # noqa: E402
 
 URL = ("https://archive-api.open-meteo.com/v1/archive?latitude=5.30&longitude=100.27"
-       "&start_date=2016-01-01&end_date=2025-12-31"
+       "&start_date={}&end_date={}"
        "&hourly=temperature_2m,relative_humidity_2m&timezone=Asia%2FSingapore")
 NORMAL_UNTIL = "2023"  # 2016-2022 set what is normal; 2023-2025 are only for checking
 WEEK = 7 * 24
@@ -30,10 +30,15 @@ WEEK = 7 * 24
 SETTLING_WEEKS = 12
 
 
+def download(first_day, last_day):
+    """Hourly weather from Open-Meteo, with Malaysia times."""
+    with urllib.request.urlopen(URL.format(first_day, last_day), timeout=120) as reply:
+        return json.load(reply)["hourly"]
+
+
 def load_weather():
     if not WEATHER.exists():
-        with urllib.request.urlopen(URL, timeout=120) as reply:
-            hourly = json.load(reply)["hourly"]
+        hourly = download("2016-01-01", "2025-12-31")
         WEATHER.parent.mkdir(exist_ok=True)
         with WEATHER.open("w", newline="") as file:
             writer = csv.writer(file, lineterminator="\n")

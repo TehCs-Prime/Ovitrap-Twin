@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS commands (
     value TEXT,
     done INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS records (
+    name TEXT PRIMARY KEY,   -- 'twin' or 'trap', each as it is now
+    record TEXT NOT NULL
+);
 """
 
 
@@ -30,6 +34,7 @@ class LocalStorage:
         folder = Path(data_dir)
         folder.mkdir(parents=True, exist_ok=True)
         self.path = folder / "ovitrap.db"
+        self.photos = folder / "photos"
         with self._open() as db:
             db.executescript(TABLES)
 
@@ -60,6 +65,41 @@ class LocalStorage:
             "message": json.loads(row["message"]),
             "cleaned": json.loads(row["cleaned"]),
         }
+
+    def _save_record(self, name, record):
+        with self._open() as db:
+            db.execute("INSERT OR REPLACE INTO records (name, record) VALUES (?, ?)",
+                       (name, json.dumps(record)))
+
+    def _load_record(self, name):
+        with self._open() as db:
+            row = db.execute("SELECT record FROM records WHERE name = ?", (name,)).fetchone()
+        return json.loads(row["record"]) if row else None
+
+    def save_twin(self, record):
+        self._save_record("twin", record)
+
+    def load_twin(self):
+        return self._load_record("twin")
+
+    def save_trap(self, record):
+        self._save_record("trap", record)
+
+    def load_trap(self):
+        return self._load_record("trap")
+
+    def save_photo(self, photo_id, steps):
+        folder = self.photos / photo_id
+        folder.mkdir(parents=True)
+        for step, picture in steps.items():
+            (folder / f"{step}.png").write_bytes(picture)
+
+    def photo_step(self, photo_id, step):
+        # Letters, digits and _ only, so a request can never reach another folder.
+        if not (photo_id + step).replace("_", "").isalnum():
+            return None
+        file = self.photos / photo_id / f"{step}.png"
+        return file.read_bytes() if file.is_file() else None
 
     def add_command(self, device_id, type, value=None):
         with self._open() as db:

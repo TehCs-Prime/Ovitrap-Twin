@@ -1,0 +1,101 @@
+"""The population twin: past weather first, then live readings from the trap."""
+from datetime import datetime
+
+import pytest
+
+from app import live_twin
+from app.config import Settings
+from app.twin import Twin
+from fake_trap import FakeTrap
+
+PENANG = [(27, 27, 85), (28, 28, 80), (26, 26, 90)]
+FIRST = datetime.fromisoformat("2026-12-01T00:00:00+08:00")
+
+
+@pytest.fixture
+def record():
+    return live_twin.start(PENANG, PENANG * 100, FIRST)
+
+
+def test_past_weather_gives_the_same_result_as_the_twin_alone(record):
+    twin = Twin(PENANG)
+    for reading in PENANG * 100:
+        twin.hour(*reading)
+    assert record["history"][-1] == twin.stages()
+    assert live_twin.show(record)["twin_time"] == "2026-12-13T12:00:00+08:00"  # 300 hours later
+
+
+def test_change_compares_with_exactly_7_days_ago(record):
+    twin = Twin(PENANG)
+    sizes = []
+    for reading in PENANG * 100:
+        twin.hour(*reading)
+        sizes.append(twin.stages()["adult"])
+    assert live_twin.show(record)["adult_change_pct"] == round(
+        100 * (sizes[-1] / sizes[-1 - 168] - 1), 1)
+
+
+def test_saving_and_loading_changes_nothing():
+    twin = Twin(PENANG)
+    copy = Twin.load(twin.save())
+    for t in (twin, copy):
+        t.hour(30, 31, 70)
+    assert copy.stages() == twin.stages()
+
+
+def test_an_hour_uses_the_average_of_its_readings():
+    a, b = (live_twin.start(PENANG, PENANG, FIRST) for _ in range(2))
+    live_twin.add_reading(a, (26, 27, 80), 0.5)
+    assert a["trap_hours"] == 0  # the hour is not finished
+    live_twin.add_reading(a, (30, 29, 90), 0.5)
+    live_twin.add_reading(b, (28, 28, 85), 1)
+    assert a["trap_hours"] == b["trap_hours"] == 1
+    assert a["history"][-1] == pytest.approx(b["history"][-1])
+
+
+def test_real_time_when_not_in_demo_mode():
+    assert Settings("k", demo_mode=False).twin_hours_per_second * 3600 == 1
+
+
+def test_no_past_weather_means_no_population(server):
+    server.run(FakeTrap("normal", seed=1), 2)
+    assert server.state()["population"] is None
+
+
+def test_live_readings_are_added_on_top(server, record):
+    server.storage.save_twin(record)
+    server.run(FakeTrap("normal", seed=1), 5)
+    population = server.state()["population"]
+    # The first reading only starts the clock. Then 4 gaps of 5 seconds, 1 hour per second.
+    assert (population["past_weather_hours"], population["trap_hours"]) == (300, 20)
+    assert sum(s["share_pct"] for s in population["stages"].values()) == pytest.approx(100, abs=.3)
+
+
+@pytest.mark.parametrize("scenario", ["dry", "probe_unplugged"])
+def test_twin_waits_when_the_water_reading_cannot_be_used(server, record, scenario):
+    server.storage.save_twin(record)
+    server.run(FakeTrap(scenario, seed=1), 5)
+    assert server.state()["population"]["trap_hours"] == 0
+    assert server.state()["blocked_by"]
+
+
+def test_twin_waits_when_the_air_sensor_fails(server, record):
+    server.storage.save_twin(record)
+    trap = FakeTrap("normal", seed=1)
+    server.run(trap, 1)
+    message = trap.build_message()
+    for name in ("air_temp_c", "humidity_pct"):
+        message["raw"][name], message["clean"][name] = [None] * 3, None
+    server.clock.advance(5)
+    assert server.post(message).status_code == 200
+    assert server.state()["population"]["trap_hours"] == 0
+    assert server.state()["blocked_by"] == ["air temperature sensor fault", "humidity sensor fault"]
+
+
+def test_time_offline_is_left_out(server, record):
+    server.storage.save_twin(record)
+    trap = FakeTrap("normal", seed=1)
+    server.run(trap, 2)
+    server.clock.advance(3600)
+    server.run(trap, 2)  # the first one only restarts the clock
+    assert server.state()["population"]["trap_hours"] == 10

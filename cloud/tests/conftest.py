@@ -30,7 +30,7 @@ class Server:
 
     def __init__(self, folder):
         self.clock = Clock()
-        self.app = create_app(Settings(device_key="test-key", data_dir=folder), now=self.clock)
+        self.app = create_app(Settings(device_key="test-key", staff_password="test-staff", data_dir=folder), now=self.clock)
         self.storage = self.app.state.storage
         self.client = TestClient(self.app)
 

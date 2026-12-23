@@ -75,7 +75,7 @@ def test_small_changes_are_normal_and_big_ones_are_not():
 def trap_after(days, water, eggs):
     trap = TrapEggs()
     for _ in range(round(days * 24)):
-        trap.hour(water)
+        trap.grow(water, 1)
     trap.add_count(eggs)
     return trap
 
@@ -108,7 +108,7 @@ def test_time_before_the_photo_counts():
     trap = trap_after(3, 28, 1)
     assert trap.status()["advise_drain"]
     trap.new_stick()
-    trap.hour(28)
+    trap.grow(28, 1)
     trap.add_count(5)
     assert not trap.status()["advise_drain"]
 

@@ -78,6 +78,7 @@ class FakeTrap:
                 self.drain_state = "draining"
             elif command["type"] == "CLOSE_DRAIN":
                 self.drain_state = "closed"
+                self.level = self.full_level  # as if staff added water
             self.done_ids.add(command["id"])
             self.last_command_id = command["id"]
 

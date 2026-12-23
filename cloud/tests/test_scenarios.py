@@ -73,14 +73,13 @@ def test_offline(server):
 def test_led_and_drain(server):
     trap = FakeTrap("normal", seed=1)
     server.run(trap, 1)
-    server.storage.add_command(trap.device_id, "SET_LED", "blue")
     server.storage.add_command(trap.device_id, "DRAIN")
-    server.run(trap, 2)
+    server.run(trap, 3)  # drain, tell the server, then get the blue LED
     state = server.state()["trap"]
     assert (state["led"], state["drain_state"]) == ("blue", "draining")
     assert server.storage.pending_commands(trap.device_id) == []
 
-    server.run(trap, 5)
+    server.run(trap, 4)
     state = server.state()["trap"]
     assert (state["drain_state"], state["level_state"]) == ("open", "dry")
 

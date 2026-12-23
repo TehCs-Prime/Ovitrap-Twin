@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 @dataclass(frozen=True)
 class Settings:
     device_key: str
+    staff_password: str = ""  # empty: nobody can use the staff routes
     storage: str = "local"
     data_dir: Path = REPO_ROOT / "data"
     demo_mode: bool = True
@@ -18,6 +19,11 @@ class Settings:
     # Placeholders until the real sensor is calibrated (IMPLEMENTATION.md, section 13).
     level_dry_below: int = 500
     level_flooded_above: int = 2800
+
+    @property
+    def twin_hours_per_second(self):
+        """Demo: 1 real second is 1 hour in the twin, because mosquitoes grow over days."""
+        return 1 if self.demo_mode else 1 / 3600
 
 
 def load_settings() -> Settings:
@@ -27,6 +33,7 @@ def load_settings() -> Settings:
         raise RuntimeError("DEVICE_KEY is not set. Copy .env.example to .env and fill it in.")
     return Settings(
         device_key=device_key,
+        staff_password=os.getenv("STAFF_PASSWORD", ""),
         storage=os.getenv("STORAGE", "local"),
         data_dir=Path(os.getenv("DATA_DIR") or REPO_ROOT / "data"),
         demo_mode=os.getenv("DEMO_MODE", "true").lower() == "true",

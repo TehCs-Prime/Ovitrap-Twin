@@ -142,6 +142,17 @@ class Twin:
         self.groups = 100 * people / people.sum()
         self.normal_larvae = self.groups[LARVA].sum()
 
+    def save(self):
+        """Everything needed to continue later, as plain numbers."""
+        return {name: value.tolist() if name == "groups" else float(value)
+                for name, value in vars(self).items()}
+
+    @classmethod
+    def load(cls, saved):
+        twin = cls.__new__(cls)  # skip __init__: the normal weather is already worked out
+        vars(twin).update(saved, groups=np.array(saved["groups"]))
+        return twin
+
     def hour(self, water, air, humidity):
         """Move the population forward one hour using that hour's average readings."""
         table = life_table(water, air, humidity, self.normal_humidity)
@@ -196,11 +207,23 @@ class TrapEggs:
         self.grown = 0.0   # 0 = just laid, 1 = hatched, 2 = pupa, 3 = adult
         self.water = None
 
-    def hour(self, water):
-        """Add one hour of growth at that hour's average water temperature."""
+    def save(self):
+        return dict(vars(self))
+
+    @classmethod
+    def load(cls, saved):
+        eggs = cls()
+        vars(eggs).update(saved)
+        return eggs
+
+    def grow(self, water, hours):
+        """Add growth at this water temperature, in steps of an hour or less."""
         self.water = water
-        if self.grown < 3:
-            self.grown = min(3.0, self.grown + HOUR * GROWTH[int(self.grown)](water))
+        while hours > 1e-9 and self.grown < 3:
+            step = min(hours, 1)
+            rate = GROWTH[int(self.grown)](water)
+            self.grown = min(3.0, self.grown + HOUR * step * rate)
+            hours -= step
 
     def add_count(self, eggs):
         self.count = eggs
