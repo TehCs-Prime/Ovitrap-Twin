@@ -1,0 +1,5 @@
+OneWire
+DallasTemperature@4.1.0
+DHT sensor library@1.4.7
+ESP32Servo@6.0.0
+ArduinoJson@7.4.3

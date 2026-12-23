@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "author": "Ovitrap Twin",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "board-ds18b20",
+      "id": "water",
+      "top": -140,
+      "left": -170,
+      "attrs": {
+        "temperature": "28"
+      }
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "air",
+      "top": -150,
+      "left": -20,
+      "attrs": {
+        "temperature": "30",
+        "humidity": "75"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "level",
+      "top": 60,
+      "left": -220,
+      "attrs": {
+        "value": "450"
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "tube",
+      "top": 230,
+      "left": 170,
+      "attrs": {
+        "horn": "single"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -60,
+      "left": -90,
+      "attrs": {
+        "value": "4700"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "red",
+      "top": -20,
+      "left": 190,
+      "attrs": {
+        "color": "red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_red",
+      "top": 60,
+      "left": 190,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "blue",
+      "top": 30,
+      "left": 190,
+      "attrs": {
+        "color": "blue"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_blue",
+      "top": 100,
+      "left": 190,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "green",
+      "top": 80,
+      "left": 190,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_green",
+      "top": 140,
+      "left": 190,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "water:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "water:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "water:DQ",
+      "esp:4",
+      "green",
+      []
+    ],
+    [
+      "r1:1",
+      "water:DQ",
+      "green",
+      []
+    ],
+    [
+      "r1:2",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "air:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "air:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "air:SDA",
+      "esp:27",
+      "green",
+      []
+    ],
+    [
+      "level:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "level:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "level:SIG",
+      "esp:34",
+      "green",
+      []
+    ],
+    [
+      "tube:PWM",
+      "esp:13",
+      "orange",
+      []
+    ],
+    [
+      "tube:V+",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "tube:GND",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:18",
+      "r_red:1",
+      "red",
+      []
+    ],
+    [
+      "r_red:2",
+      "red:A",
+      "red",
+      []
+    ],
+    [
+      "red:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:19",
+      "r_blue:1",
+      "blue",
+      []
+    ],
+    [
+      "r_blue:2",
+      "blue:A",
+      "blue",
+      []
+    ],
+    [
+      "blue:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:21",
+      "r_green:1",
+      "green",
+      []
+    ],
+    [
+      "r_green:2",
+      "green:A",
+      "green",
+      []
+    ],
+    [
+      "green:C",
+      "esp:GND.2",
+      "black",
+      []
+    ]
+  ]
+}
