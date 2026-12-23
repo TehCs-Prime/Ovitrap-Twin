@@ -14,6 +14,8 @@ class Settings:
     staff_password: str = ""  # empty: nobody can use the staff routes
     storage: str = "local"
     data_dir: Path = REPO_ROOT / "data"
+    gcp_project: str = ""   # only for STORAGE=gcp
+    photo_bucket: str = ""  # only for STORAGE=gcp
     demo_mode: bool = True
     interval_s: int = 5
     # Placeholders until the real sensor is calibrated (IMPLEMENTATION.md, section 13).
@@ -36,6 +38,8 @@ def load_settings() -> Settings:
         staff_password=os.getenv("STAFF_PASSWORD", ""),
         storage=os.getenv("STORAGE", "local"),
         data_dir=Path(os.getenv("DATA_DIR") or REPO_ROOT / "data"),
+        gcp_project=os.getenv("GCP_PROJECT", ""),
+        photo_bucket=os.getenv("PHOTO_BUCKET", ""),
         demo_mode=os.getenv("DEMO_MODE", "true").lower() == "true",
         level_dry_below=int(os.getenv("LEVEL_DRY_BELOW", "500")),
         level_flooded_above=int(os.getenv("LEVEL_FLOODED_ABOVE", "2800")),

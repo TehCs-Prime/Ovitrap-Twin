@@ -41,4 +41,10 @@ def get_storage(settings) -> Storage:
         from .local import LocalStorage
 
         return LocalStorage(settings.data_dir)
-    raise RuntimeError(f"STORAGE={settings.storage} is not available yet. Use STORAGE=local.")
+    if settings.storage == "gcp":
+        if not (settings.gcp_project and settings.photo_bucket):
+            raise RuntimeError("STORAGE=gcp also needs GCP_PROJECT and PHOTO_BUCKET.")
+        from .gcp import GcpStorage
+
+        return GcpStorage(settings.gcp_project, settings.photo_bucket)
+    raise RuntimeError(f"Unknown STORAGE={settings.storage}. Use local or gcp.")

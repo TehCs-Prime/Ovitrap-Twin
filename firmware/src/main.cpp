@@ -9,19 +9,23 @@
 #include <OneWire.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <time.h>
 
+#include "google_roots.h"
 #include "rules.h"
 #include "secrets.h"
 
 #ifndef DHT_TYPE
 #define DHT_TYPE DHT11
 #endif
+#ifndef DEVICE_ID
+#define DEVICE_ID "trap-01"
+#endif
 #ifndef SAFETY_SECONDS
 #define SAFETY_SECONDS (5UL * 24 * 3600)
 #endif
 
-const char* DEVICE_ID = "trap-01";
 const int WATER_PROBE = 4, DHT_PIN = 27, LEVEL_SIGNAL = 34, LEVEL_POWER = 25, SERVO = 13;
 const int RED = 18, BLUE = 19, GREEN = 21;
 
@@ -29,6 +33,7 @@ const int RED = 18, BLUE = 19, GREEN = 21;
 const float DRY_BELOW = 500;  // keep the same as LEVEL_DRY_BELOW on the server
 const int TUBE_UP = 0, TUBE_DOWN = 90;  // servo degrees
 
+const uint16_t SERVER_WAIT = 15000;  // ms. A new https connection or a sleeping server is slow
 const uint32_t SAVE_EVERY = 600;  // seconds. Saving too often would wear out the memory
 
 OneWire wire(WATER_PROBE);
@@ -37,6 +42,9 @@ DHT dht(DHT_PIN, DHT_TYPE);
 Servo tube;
 Preferences memory;
 Trap trap;
+WiFiClient plain;
+WiFiClientSecure secure;
+HTTPClient http;  // kept open between reports, because a new https connection is slow
 
 std::vector<float> waterTemp, airTemp, humidity, level;
 String led = "off", lastCommand;
@@ -159,10 +167,12 @@ void send() {
         Serial.println("No Wi-Fi");
         return;
     }
-    HTTPClient http;
-    http.setConnectTimeout(3000);
-    http.setTimeout(3000);
-    http.begin(String(SERVER_URL) + "/api/v1/readings");
+    http.setReuse(true);
+    http.setConnectTimeout(SERVER_WAIT);
+    http.setTimeout(SERVER_WAIT);
+    String address = String(SERVER_URL) + "/api/v1/readings";
+    if (address.startsWith("https")) http.begin(secure, address);
+    else http.begin(plain, address);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Key", DEVICE_KEY);
     int code = http.POST(message);
@@ -172,8 +182,13 @@ void send() {
         intervalSeconds = std::max(1, reply["interval_s"] | 5);
         runCommands(reply["commands"].as<JsonArray>());
         Serial.printf("Sent #%lu\n", (unsigned long)messageNumber);
+    } else if (code == 200) {
+        Serial.println("The server's reply could not be read");
     } else {
-        Serial.printf("Server problem: %d\n", code);
+        char reason[100] = "";
+        if (address.startsWith("https")) secure.lastError(reason, sizeof(reason));
+        Serial.printf("Server problem: %d %s %s\n  address: %s\n", code,
+                      HTTPClient::errorToString(code).c_str(), reason, address.c_str());
     }
     http.end();
 }
@@ -197,6 +212,7 @@ void setup() {
     probe.setWaitForConversion(false);  // measure in the background
     probe.requestTemperatures();
 
+    secure.setCACert(GOOGLE_ROOTS);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
