@@ -4,8 +4,8 @@ from datetime import datetime
 MISSED_BEFORE_OFFLINE = 3  # design choice: one or two lost messages are normal on Wi-Fi
 
 
-def forecast_blockers(online, cleaned):
-    """Plain-English reasons why a forecast must not run now."""
+def water_temp_blockers(online, cleaned):
+    """Plain-English reasons why the twin must not use the water temperature now."""
     if not online:
         return ["trap is offline"]
     reasons = []
@@ -30,7 +30,7 @@ def build_state(latest, now, settings):
     message, cleaned = latest["message"], latest["cleaned"]
     age_s = (now - datetime.fromisoformat(latest["received_at"])).total_seconds()
     online = age_s <= settings.interval_s * MISSED_BEFORE_OFFLINE
-    blockers = forecast_blockers(online, cleaned)
+    blockers = water_temp_blockers(online, cleaned)
     return state | {
         "trap": {
             "device_id": message["device_id"],
