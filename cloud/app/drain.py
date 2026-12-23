@@ -24,6 +24,7 @@ def new_record():
         "eggs": TrapEggs().save(),
         "filled_at": None,
         "measured_hours": 0.0,  # time since filling with a usable water temperature
+        "missed_hours": 0.0,    # time since filling without one: eggs may be further along
         "photo": None,
         "alert": None,
         "attention": [],
@@ -125,6 +126,9 @@ def on_reading(record, message, cleaned, now, hours, hours_per_second):
         elif tube == "draining":
             record["phase"] = "DRAINING"
 
+    if record["filled_at"]:
+        age = 24 * days_since_fill(record, now, hours_per_second)
+        record["missed_hours"] = max(age - record["measured_hours"], 0)
     record["attention"] = _needs_attention(record, cleaned)
     return commands
 
@@ -173,8 +177,8 @@ def show(record, now, hours_per_second):
         "eggs": status["eggs"],
         "stage": status["stage"] if in_use else None,
         "days_to_hatch": None if days is None else round(days, 1),
-        # Time without a usable water temperature. The eggs may be further along than shown.
-        "missed_hours": round(max(age * 24 - record["measured_hours"], 0), 1) if in_use else None,
+        "led": led(record),  # the colour it should be; the trap follows at its next readings
+        "missed_hours": round(record["missed_hours"], 1) if in_use else None,
         "days_to_safety_drain": round(max(LIMIT_DAYS - age, 0), 1) if in_use else None,
         "alert": record["alert"],
         "photo": record["photo"],

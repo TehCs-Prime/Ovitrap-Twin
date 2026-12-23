@@ -35,6 +35,18 @@ def test_change_compares_with_exactly_7_days_ago(record):
         100 * (sizes[-1] / sizes[-1 - 168] - 1), 1)
 
 
+def test_chart_starts_at_zero_and_ends_at_the_shown_change(record):
+    shown = live_twin.show(record)
+    assert len(shown["adult_history_pct"]) == 169  # 7 days and the hour before them
+    assert shown["adult_history_pct"][0] == 0
+    assert round(shown["adult_history_pct"][-1], 1) == pytest.approx(shown["adult_change_pct"], abs=.1)
+
+
+def test_dashboard_opens_without_a_password(server):
+    page = server.client.get("/")
+    assert page.status_code == 200 and "Ovitrap Twin" in page.text
+
+
 def test_saving_and_loading_changes_nothing():
     twin = Twin(PENANG)
     copy = Twin.load(twin.save())

@@ -2,10 +2,12 @@
 import hmac
 import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 
 from . import drain, live_twin
 from .cleaning import clean_reading
@@ -15,6 +17,7 @@ from .models import Reading, ReadingReply
 from .state import build_state, is_online, seconds_since, twin_blockers
 from .storage import get_storage
 
+STATIC = Path(__file__).resolve().parent / "static"
 MALAYSIA = timezone(timedelta(hours=8))
 
 
@@ -121,6 +124,10 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
                 storage.add_command(latest["message"]["device_id"], type, value)
             storage.save_trap(record)
         return {"ok": True}
+
+    @app.get("/")
+    def dashboard():
+        return FileResponse(STATIC / "dashboard.html")
 
     @app.get("/api/v1/state")
     def get_state():

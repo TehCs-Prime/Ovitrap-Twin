@@ -4,7 +4,7 @@ Everything the twin needs is kept in one record in storage, so a server restart 
 """
 from datetime import datetime, timedelta
 
-from .twin import Twin, describe_change
+from .twin import NORMAL_CHANGE, Twin, describe_change
 
 WEEK = 7 * 24  # hours
 
@@ -62,6 +62,10 @@ def show(record):
         "words": describe_change(change["adult"]),
         "stages": {name: {"share_pct": round(100 * now[name] / total, 1),
                           "change_pct": change[name]} for name in now},
+        # Adults in each hour of the last 7 days, compared with 7 days ago.
+        "adult_history_pct": [round(100 * (hour["adult"] / week_ago["adult"] - 1), 2)
+                              for hour in record["history"]],
+        "normal_change_pct": NORMAL_CHANGE,
         "twin_time": record["twin_time"],
         "past_weather_hours": record["past_hours"],
         "trap_hours": record["trap_hours"],

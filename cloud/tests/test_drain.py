@@ -65,7 +65,9 @@ def test_full_loop(server, trap):
     assert ours(server)["alert"] is None and trap.led == "green"
 
     server.run(trap, 6)
+    server.clock.advance(3)  # waiting for the next reading is not missed time
     state = ours(server)
+    assert state["missed_hours"] == 0
     assert (state["phase"], state["alert"]["kind"]) == ("ALERTED", "near_hatching")
     assert 0 < state["days_to_hatch"] <= 1
     assert trap.led == "red" and trap.drain_state == "closed"  # it waits for a person
