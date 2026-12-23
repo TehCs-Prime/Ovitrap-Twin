@@ -1,7 +1,7 @@
 import pytest
 
 from app import twin
-from app.twin import Twin
+from app.twin import TrapEggs, Twin
 
 NORMAL = (27.3, 27.3, 85)  # Penang average, 2016-2025, water assumed as warm as the air
 WEEK = 7 * 24
@@ -70,3 +70,49 @@ def test_small_changes_are_normal_and_big_ones_are_not():
     assert twin.describe_change(2.7) == twin.describe_change(-2.7) == "normal fluctuation"
     assert twin.describe_change(2.8) == "going up"
     assert twin.describe_change(-2.8) == "going down"
+
+
+def trap_after(days, water, eggs):
+    trap = TrapEggs()
+    for _ in range(round(days * 24)):
+        trap.hour(water)
+    trap.add_count(eggs)
+    return trap
+
+
+def test_eggs_hatch_when_the_formula_says():
+    # Valdez et al. 2017: about 3.4 days at 28 C.
+    assert trap_after(3.3, 28, 12).status()["stage"] == "egg"
+    assert trap_after(3.5, 28, 12).status()["stage"] == "larva"
+    assert trap_after(0, 28, 12).status()["days_to_hatch"] is None  # no water reading yet
+
+
+def test_advice_comes_one_day_before_hatching():
+    assert not trap_after(2.2, 28, 12).status()["advise_drain"]
+    assert trap_after(2.6, 28, 12).status()["advise_drain"]
+    assert trap_after(5, 28, 12).status()["advise_drain"]  # and stays on after hatching
+
+
+def test_warm_water_brings_the_advice_forward():
+    assert trap_after(2, 32, 12).status()["advise_drain"]
+    assert not trap_after(2, 24, 12).status()["advise_drain"]
+
+
+def test_no_eggs_means_no_advice():
+    for eggs in (None, 0):
+        assert not trap_after(4, 28, eggs).status()["advise_drain"]
+
+
+def test_time_before_the_photo_counts():
+    # The stick was in for 3 days before the first photo, so the eggs may already be 3 days old.
+    trap = trap_after(3, 28, 1)
+    assert trap.status()["advise_drain"]
+    trap.new_stick()
+    trap.hour(28)
+    trap.add_count(5)
+    assert not trap.status()["advise_drain"]
+
+
+def test_five_day_limit_is_before_any_pupa():
+    for water in range(15, 42):
+        assert trap_after(5, water, 1).status()["stage"] in ("egg", "larva")

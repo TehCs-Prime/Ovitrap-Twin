@@ -1,4 +1,4 @@
-"""Digital twin of the Aedes population around the trap.
+"""Digital twin: the Aedes population around the trap, and the eggs inside it (TrapEggs).
 
 All past environmental readings + the natural life cycle = the current population.
 Egg -> larva -> pupa -> adult -> new eggs, moved forward one hour at a time.
@@ -171,3 +171,49 @@ def describe_change(percent):
     if abs(percent) <= NORMAL_CHANGE:
         return "normal fluctuation"
     return "going up" if percent > 0 else "going down"
+
+
+# --- The eggs in our own trap --------------------------------------------------
+
+ALERT_DAYS = 1  # our choice: advise draining 1 day before hatching, so staff have time to act
+STAGES = ("egg", "larva", "pupa", "adult")
+GROWTH = (egg_growth, larva_growth, pupa_growth)
+
+
+class TrapEggs:
+    """Works out how far eggs in the trap have grown, from the water temperature.
+
+    A photo cannot show how old an egg is. The safest choice is to assume that the eggs were laid
+    as soon as the clean stick was put in, so growth is followed from that moment.
+    """
+
+    def __init__(self):
+        self.new_stick()
+
+    def new_stick(self):
+        """Call when a clean stick is put in, including after a drain."""
+        self.count = None  # no photo yet
+        self.grown = 0.0   # 0 = just laid, 1 = hatched, 2 = pupa, 3 = adult
+        self.water = None
+
+    def hour(self, water):
+        """Add one hour of growth at that hour's average water temperature."""
+        self.water = water
+        if self.grown < 3:
+            self.grown = min(3.0, self.grown + HOUR * GROWTH[int(self.grown)](water))
+
+    def add_count(self, eggs):
+        self.count = eggs
+
+    def status(self):
+        """Stage, days until hatching if the water stays as it is now, and the advice."""
+        if not self.count:  # no photo yet, or no eggs in it
+            return {"eggs": self.count, "stage": None, "days_to_hatch": None,
+                    "advise_drain": False}
+        days = None  # not known until the first water reading
+        if self.grown >= 1:
+            days = 0.0
+        elif self.water is not None:
+            days = (1 - self.grown) / egg_growth(self.water)
+        return {"eggs": self.count, "stage": STAGES[int(self.grown)], "days_to_hatch": days,
+                "advise_drain": days is not None and days <= ALERT_DAYS}
