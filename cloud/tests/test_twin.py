@@ -64,3 +64,9 @@ def test_past_weather_still_matters():
 
 def test_growth_cannot_run_away():
     assert total(run((29, 29, 95), 52 * WEEK)) < 1000
+
+
+def test_small_changes_are_normal_and_big_ones_are_not():
+    assert twin.describe_change(2.7) == twin.describe_change(-2.7) == "normal fluctuation"
+    assert twin.describe_change(2.8) == "going up"
+    assert twin.describe_change(-2.8) == "going down"

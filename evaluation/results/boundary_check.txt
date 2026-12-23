@@ -1,0 +1,11 @@
+Boundary: 2.7%
+
+2016-2022 (found here): 353 weeks, own natural break 2.7%
+  going down: 39 weeks (11%), that week 26.9 C, 82% humidity
+  normal fluctuation: 270 weeks (76%), that week 27.2 C, 86% humidity
+  going up: 44 weeks (12%), that week 27.4 C, 85% humidity
+
+2023-2025 (check): 156 weeks, own natural break 2.9%
+  going down: 25 weeks (16%), that week 27.4 C, 79% humidity
+  normal fluctuation: 109 weeks (70%), that week 27.3 C, 86% humidity
+  going up: 22 weeks (14%), that week 27.2 C, 85% humidity

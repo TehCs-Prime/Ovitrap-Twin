@@ -20,6 +20,9 @@ STEPS = 10
 EGG, LARVA, PUPA = (slice(i * STEPS, (i + 1) * STEPS) for i in range(3))
 NEW_ADULT, LAYING_ADULT = 3 * STEPS, 3 * STEPS + 1  # new adults have not laid eggs yet
 FEMALE_SHARE = 0.5  # our choice: half of the adults are female
+# Weekly change in adults, in %. Found from 353 weeks of past Penang weather, 2016-2022, with natural
+# breaks (evaluation/weekly_change_chart.py) and checked on 2023-2025 (evaluation/check_boundary.py).
+NORMAL_CHANGE = 2.7
 
 
 # --- Formulas from the papers -----------------------------------------------
@@ -163,3 +166,10 @@ class Twin:
         stages = self.stages()
         total = sum(stages.values())
         return {name: 100 * size / total if total else 0.0 for name, size in stages.items()}
+
+
+def describe_change(percent):
+    """Words to show beside the 7-day change in adults. The number itself is always shown too."""
+    if abs(percent) <= NORMAL_CHANGE:
+        return "normal fluctuation"
+    return "going up" if percent > 0 else "going down"
