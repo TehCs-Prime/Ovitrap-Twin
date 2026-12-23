@@ -1,0 +1,12 @@
+Final test. egg_counter.py fingerprint: c6d111b12c343a2a
+  no stick found: none
+  photos: 100
+  average error: 11.27 eggs
+  middle error: 3.0 eggs
+  over (+) or under (-) on average: -6.0 eggs
+  within 20% of the technician: 25%
+  average error if we always guess 7: 17.64 eggs
+  1-3 eggs: 32 photos, average error 4.6, over (+) or under (-) +4.0
+  4-10 eggs: 31 photos, average error 4.0, over (+) or under (-) +0.8
+  11-50 eggs: 28 photos, average error 7.8, over (+) or under (-) -3.8
+  51-999 eggs: 9 photos, average error 71.1, over (+) or under (-) -71.1
