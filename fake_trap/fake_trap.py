@@ -16,6 +16,8 @@ import httpx
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 
+ROOT = Path(__file__).resolve().parents[1]
+
 # scenario: (water temperature in C, water level sensor value)
 SCENARIOS = {
     "normal": (29.0, 1800),
@@ -152,9 +154,12 @@ def mqtt_link(host, trap):
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     if os.getenv("MQTT_USER"):
         client.username_pw_set(os.getenv("MQTT_USER"), os.getenv("MQTT_PASSWORD"))
+    port = int(os.getenv("MQTT_PORT") or 1883)
+    if port == 8883:
+        client.tls_set(ROOT / "cloud" / "app" / "broker_ca.pem")  # encrypted, only with our broker
     client.on_connect = lambda c, *_: c.subscribe(f"ovitrap/{trap.device_id}/commands", qos=1)
     client.on_message = lambda c, _, message: replies.put(json.loads(message.payload))
-    client.connect(host)
+    client.connect(host, port)
     client.loop_start()
 
     def exchange(message, wait):
@@ -169,11 +174,12 @@ def mqtt_link(host, trap):
 
 
 def main():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=SCENARIOS, default="normal")
     parser.add_argument("--device-id", default="fake-trap-01")
-    parser.add_argument("--mqtt", metavar="BROKER", help="send through this MQTT broker")
+    parser.add_argument("--mqtt", metavar="BROKER", nargs="?", const=os.getenv("MQTT_HOST") or "127.0.0.1",
+                        help="send through an MQTT broker. Without an address: MQTT_HOST in .env")
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="without --mqtt")
     parser.add_argument("--count", type=int, default=0, help="stop after this many readings (0 = never)")
     args = parser.parse_args()

@@ -3,7 +3,8 @@
 Trap -> ovitrap/<device id>/readings -> bridge -> POST /api/v1/readings
 Trap <- ovitrap/<device id>/commands <- bridge <- the server's reply
 
-Run it next to the MQTT broker: python bridge/bridge.py
+It runs beside the broker on our VM (vm_setup.sh). For a test on the laptop: python bridge/bridge.py
+Run only one at a time. The broker's address, port and login come from .env. Port 8883 is encrypted.
 """
 import argparse
 import json
@@ -14,6 +15,8 @@ import httpx
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 
+ROOT = Path(__file__).resolve().parents[1]
+BROKER_CA = ROOT / "cloud" / "app" / "broker_ca.pem"  # public: it proves that this is our broker
 READINGS = "ovitrap/+/readings"  # + means any trap
 
 
@@ -40,10 +43,10 @@ def forward(server, topic, payload):
 
 
 def main():
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="the server")
-    parser.add_argument("--mqtt", default="127.0.0.1", help="the MQTT broker")
+    parser.add_argument("--mqtt", default=os.getenv("MQTT_HOST") or "127.0.0.1", help="the MQTT broker")
     args = parser.parse_args()
 
     # 15 s: the same wait as the trap used, because a sleeping cloud server is slow to start.
@@ -52,6 +55,10 @@ def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     if os.getenv("MQTT_USER"):
         client.username_pw_set(os.getenv("MQTT_USER"), os.getenv("MQTT_PASSWORD"))
+
+    port = int(os.getenv("MQTT_PORT") or 1883)
+    if port == 8883:
+        client.tls_set(BROKER_CA)
 
     def on_connect(client, userdata, flags, reason, properties):
         print(f"Broker: {reason}")
@@ -64,7 +71,8 @@ def main():
             print(f"{message.topic} -> server -> {answer[0]}")
 
     client.on_connect, client.on_message = on_connect, on_message
-    client.connect(args.mqtt)
+    print(f"Broker {args.mqtt}:{port}, server {args.url}")
+    client.connect(args.mqtt, port)
     client.loop_forever()
 
 
