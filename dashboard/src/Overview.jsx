@@ -8,6 +8,7 @@ import { STATUS, clock, dayKey, dayLabel, statusLabel, trapName } from './lib.js
 const DAYS = 30;
 const LAST = DAYS - 1;
 const ALERTS_SHOWN = 30;
+const HEADLINE_TRAPS = 3; // what fits on one line; the Traps list shows them all
 const EVENT_COLOR = { near_hatching: 'attention', hatched: 'attention', empty: 'attention', attention: 'attention', offline: 'offline', drain: 'draining', decision: 'fine' };
 const open = (number) => { window.location.hash = `#/trap/${number}`; };
 
@@ -28,8 +29,9 @@ function Headline({ traps }) {
   const waiting = traps.filter((t) => t.status === 'attention' && ['near_hatching', 'hatched'].includes(t.alert?.kind) && t.alert.decision !== 'wait');
   const others = traps.filter((t) => ['attention', 'offline'].includes(t.status) && !waiting.includes(t));
   // Saved example traps cannot be answered, so a trap that reports comes first.
-  const list = waiting.length ? waiting : others;
-  const first = list.find((t) => !t.saved) ?? list[0];
+  const list = [...(waiting.length ? waiting : others)].sort((a, b) => Boolean(a.saved) - Boolean(b.saved));
+  const first = list[0];
+  const more = list.length - HEADLINE_TRAPS;
   const none = traps.every((t) => t.status === 'no_data');
   const title = waiting.length ? `${waiting.length} ${waiting.length > 1 ? 'traps need' : 'trap needs'} a drain decision`
     : others.length ? `${others.length} ${others.length > 1 ? 'traps need' : 'trap needs'} a look` : none ? 'No trap has reported yet' : 'All reporting traps are fine';
@@ -42,7 +44,13 @@ function Headline({ traps }) {
           </ThemeIcon>
           <div>
             <Title order={1} fz="h3">{title}</Title>
-            <Text c="dimmed">{[...waiting, ...others].map((t) => `${trapName(t)}: ${statusLabel(t).toLowerCase()}`).join('. ') || 'Nothing to do now'}.</Text>
+            {first ? (
+              <Group gap="md" mt={6}>
+                {list.slice(0, HEADLINE_TRAPS).map((t) => <Group key={t.number} gap={6}><Text size="sm" fw={600}>{trapName(t)}</Text><StatusBadge trap={t} /></Group>)}
+                {more > 0 && <Text size="sm" c="dimmed">and {more} more</Text>}
+              </Group>
+            ) : <Text c="dimmed">Nothing to do now.</Text>}
+            {waiting.length > 0 && others.length > 0 && <Text size="sm" c="dimmed" mt={6}>{others.length} other {others.length > 1 ? 'traps need' : 'trap needs'} a look, see the Traps list.</Text>}
           </div>
         </Group>
         {first && <Button color="red.8" onClick={() => open(first.number)}>Open {trapName(first)}</Button>}
@@ -127,7 +135,7 @@ function Player({ day, setDay, counts }) {
         <Group gap="sm">{['fine', 'attention', 'draining', 'offline', 'no_data'].filter((s) => counts[s]).map((s) => (
           <Group key={s} gap={5} wrap="nowrap"><Dot status={s} /><Text size="xs">{counts[s]} {s === 'attention' && counts[s] > 1 ? 'need attention' : STATUS[s].label.toLowerCase()}</Text></Group>))}
         </Group>
-        <Text size="xs" className="player-dim">Past days of simulated traps are made up</Text>
+        <Text size="xs" className="player-dim">Past days are example data</Text>
       </Group>
     </div>
   );
