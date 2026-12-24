@@ -28,6 +28,7 @@ class Settings:
     mqtt_user: str = ""     # empty: the broker needs no password
     mqtt_password: str = ""
     telegram_token: str = ""  # empty: no phone alerts
+    public_url: str = ""    # online: Telegram calls this address. Empty: we ask Telegram for news
     telegram_chats: tuple[int, ...] = ()  # the chats that may press Allow and Wait
     demo_mode: bool = True
     # Placeholders until the real sensor is calibrated (IMPLEMENTATION.md, section 13).
@@ -62,6 +63,7 @@ def load_settings() -> Settings:
         mqtt_user=os.getenv("MQTT_USER", ""),
         mqtt_password=os.getenv("MQTT_PASSWORD", ""),
         telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
+        public_url=os.getenv("PUBLIC_URL", "").rstrip("/"),
         telegram_chats=tuple(int(chat) for chat in os.getenv("TELEGRAM_CHATS", "").split(",")
                              if chat.strip()),
         demo_mode=os.getenv("DEMO_MODE", "true").lower() == "true",

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, Header, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -36,7 +36,7 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         if telegram:
-            telegram.start()
+            telegram.start(settings.public_url)
         yield
         if telegram:
             telegram.stop()
@@ -95,13 +95,18 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
             live_twin.add_reading(record, reading, hours)
             storage.save_twin(device, record)
 
-    def save_trap(device, record, later):
-        """Save, then tell the phones what is new, after the reply is sent."""
+    def save_trap(device, record, news):
+        """Save, and add what is new to the list for the phones."""
         before = (storage.load_trap(device) or {}).get("events", [])
         storage.save_trap(device, record)
         new = [event for event in record["events"] if event not in before]
         if telegram and new:
-            later(telegram.announce, device, new, record["alert"])
+            news.append((device, new, record["alert"]))
+
+    def tell_phones(news):
+        """After saving, but before our answer: Cloud Run slows the server down once it answered."""
+        for item in news:
+            telegram.announce(*item)
 
     def set_led(device, record, shown):
         """Only if the trap shows, or is about to show, the wrong colour."""
@@ -109,7 +114,7 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
         if drain.led(record) != (waiting or [shown])[-1]:
             storage.add_command(device, "SET_LED", drain.led(record))
 
-    def update_trap(message, cleaned, hours, time, later):
+    def update_trap(message, cleaned, hours, time, news):
         device = message["device_id"]
         record = storage.load_trap(device) or drain.new_record()
         if record.get("saved_at"):  # it reports now, so it starts again as a live trap
@@ -119,7 +124,7 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
                                             settings.twin_hours_per_second):
             storage.add_command(device, type, value)
         set_led(device, record, message["led"])
-        save_trap(device, record, later)
+        save_trap(device, record, news)
 
     def reply_for(device):
         phase = (storage.load_trap(device) or {}).get("phase")
@@ -128,8 +133,9 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
                             interval_s=interval,
                             commands=storage.pending_commands(device))
 
-    def decide(alert_id, decision, who, later):
+    def decide(alert_id, decision, who):
         """Allow or Wait, from the dashboard or from Telegram. False: that alert is closed."""
+        news = []
         with changing:
             # The alert decides which trap acts, so a button can never drain another trap.
             for device in sorted(traps.KNOWN):
@@ -142,25 +148,19 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
             commands = drain.decide(record, alert_id, decision, who, now())
             for type, value in commands:
                 storage.add_command(device, type, value)
-            save_trap(device, record, later)
+            save_trap(device, record, news)
         if commands and settings.mqtt_host:
             # Before the answer to staff: Cloud Run slows the server down once it has answered.
             push(settings, device, reply_for(device))
+        tell_phones(news)
         return True
 
-    def decide_from_phone(alert_id, decision, who):
-        jobs = []  # done after the decision is saved
-        done = decide(alert_id, decision, who, lambda *job: jobs.append(job))
-        for job, *details in jobs:
-            job(*details)
-        return done
-
-    telegram = (Telegram(settings.telegram_token, settings.telegram_chats, decide_from_phone)
+    telegram = (Telegram(settings.telegram_token, settings.telegram_chats, decide)
                 if settings.telegram_token else None)
     app.state.telegram = telegram
 
     @app.post("/api/v1/readings", response_model=ReadingReply, response_model_exclude_none=True)
-    def receive_reading(reading: Reading, later: BackgroundTasks,
+    def receive_reading(reading: Reading,
                         x_device_key: Annotated[str, Header()] = ""):
         if not hmac.compare_digest(x_device_key.encode(), settings.device_key.encode()):
             raise HTTPException(401, "Wrong or missing device key")
@@ -173,19 +173,20 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
             settings.level_dry_below,
             settings.level_flooded_above,
         )
+        news = []
         with changing:
             time = now()
             hours = hours_covered(storage.latest_reading(reading.device_id), time)
             if reading.last_command_id:
                 storage.mark_commands_done(reading.device_id, reading.last_command_id)
             update_population(reading.device_id, cleaned, hours)
-            update_trap(message, cleaned, hours, time, later.add_task)
+            update_trap(message, cleaned, hours, time, news)
             storage.save_reading(time.isoformat(), message, cleaned)
+        tell_phones(news)
         return reply_for(reading.device_id)
 
     @app.post("/api/v1/photos", dependencies=[Depends(staff_only)])
-    def receive_photo(image: UploadFile, device_id: Annotated[str, Form()],
-                      later: BackgroundTasks):
+    def receive_photo(image: UploadFile, device_id: Annotated[str, Form()]):
         live_trap(device_id)
         try:
             eggs, steps = count_photo(read_photo(image.file.read()))
@@ -195,10 +196,12 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
         storage.save_photo(photo_id, {step: to_png(picture) for step, picture in steps.items()})
         photo = {"id": photo_id, "aedes_count": eggs,
                  "steps": {step: f"/api/v1/photos/{photo_id}/{step}" for step in steps}}
+        news = []
         with changing:
             record = live_trap(device_id)
             drain.on_photo(record, photo, now())
-            save_trap(device_id, record, later.add_task)
+            save_trap(device_id, record, news)
+        tell_phones(news)
         return photo
 
     @app.post("/api/v1/capture", dependencies=[Depends(staff_only)])
@@ -211,11 +214,12 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/v1/skip", dependencies=[Depends(staff_only)])
-    def skip_time(device_id: Annotated[str, Form()], later: BackgroundTasks,
+    def skip_time(device_id: Annotated[str, Form()],
                   x_staff_name: Annotated[str, Header(max_length=64)] = "staff"):
         """Demo only: jump to the next event, so nobody waits an hour for the eggs to grow."""
         if not settings.demo_mode:
             raise HTTPException(409, "Skip works only in the demo")
+        news = []
         with changing:
             record, latest, time = live_trap(device_id), storage.latest_reading(device_id), now()
             if latest is None or record["phase"] not in ("IDLE", "ALERTED"):
@@ -235,9 +239,10 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
             for type, value in commands:
                 storage.add_command(device_id, type, value)
             set_led(device_id, record, latest["message"]["led"])
-            save_trap(device_id, record, later.add_task)
+            save_trap(device_id, record, news)
         if settings.mqtt_host:
             push(settings, device_id, reply_for(device_id))
+        tell_phones(news)
         return {"ok": True, "skipped_hours": hours}
 
     @app.get("/api/v1/photos/{photo_id}/{step}")
@@ -248,10 +253,20 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
         return Response(picture, media_type="image/png")
 
     @app.post("/api/v1/alerts/{alert_id}/{decision}", dependencies=[Depends(staff_only)])
-    def decide_alert(alert_id: str, decision: Literal["allow", "wait"], later: BackgroundTasks,
+    def decide_alert(alert_id: str, decision: Literal["allow", "wait"],
                      x_staff_name: Annotated[str, Header(max_length=64)] = "staff"):
-        if not decide(alert_id, decision, x_staff_name, later.add_task):
+        if not decide(alert_id, decision, x_staff_name):
             raise HTTPException(409, "This alert is no longer open")
+        return {"ok": True}
+
+    @app.post("/api/v1/telegram", include_in_schema=False)
+    def telegram_calls(update: dict,
+                       x_telegram_bot_api_secret_token: Annotated[str, Header()] = ""):
+        """Online, Telegram brings every message and button press here."""
+        if not telegram or not hmac.compare_digest(x_telegram_bot_api_secret_token.encode(),
+                                                   telegram.secret.encode()):
+            raise HTTPException(401, "Only Telegram may call this")
+        telegram.receive(update)
         return {"ok": True}
 
     # The built pages. Their source is in dashboard/.

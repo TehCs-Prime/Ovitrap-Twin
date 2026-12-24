@@ -131,6 +131,32 @@ def test_telegram_down_breaks_nothing_and_never_logs_the_token(server, caplog, a
     assert "Telegram sendMessage" in caplog.text and "secret-token" not in caplog.text
 
 
+def test_online_telegram_calls_the_server(server):
+    server.bot.start("https://trap.example")
+    (method, details), = server.calls
+    assert (method, details["url"]) == ("setWebhook", "https://trap.example/api/v1/telegram")
+    assert "secret-token" not in details["secret_token"]  # the bot token itself is not sent along
+    alerted(server)
+    button = sent(server)[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    update = {"update_id": 1, "callback_query": {
+        "id": "7", "from": {"first_name": "Aina"}, "data": button,
+        "message": {"message_id": 5, "chat": {"id": STAFF_CHAT}, "text": "Drain it?"}}}
+
+    def call(secret):
+        return server.client.post("/api/v1/telegram", json=update,
+                                  headers={"X-Telegram-Bot-Api-Secret-Token": secret}).status_code
+    assert call("") == call("wrong") == 401
+    assert server.state()["our_trap"]["phase"] == "ALERTED"
+    assert call(details["secret_token"]) == 200
+    assert server.state()["our_trap"]["phase"] == "ALLOWED"
+    assert call(details["secret_token"]) == 200  # Telegram may repeat itself: nothing happens twice
+    assert len(server.state()["our_trap"]["decisions"]) == 1
+
+
+def test_without_a_bot_the_telegram_route_is_closed(tmp_path):
+    assert Server(tmp_path).client.post("/api/v1/telegram", json={}).status_code == 401
+
+
 def test_listening_survives_a_strange_message(server):
     asked = []
 

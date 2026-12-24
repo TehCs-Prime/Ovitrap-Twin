@@ -3,6 +3,7 @@
 Only the chats in TELEGRAM_CHATS get alerts and may press the buttons. Anyone else who writes to
 the bot is only told their chat ID, so that it can be added.
 """
+import hashlib
 import logging
 import threading
 
@@ -17,7 +18,11 @@ logging.getLogger("httpx").setLevel(logging.WARNING)  # its normal log would sho
 # seconds. Theirs are on the dashboard.
 DEVICES = traps.DEVICES[1]
 WAIT_FOR_NEWS = 25  # seconds Telegram holds our question open. It answers at once if there is news
+SEND_WITHIN = 5     # design choice: seconds to wait for Telegram, so a trap's answer is not held up
 RETRY_AFTER = 5     # design choice: seconds to pause when Telegram cannot be reached
+
+
+NEWS = ["message", "callback_query"]  # what we want to hear about
 
 
 def buttons(alert_id, *decisions):
@@ -32,13 +37,15 @@ class Telegram:
         It returns False if the alert is no longer open."""
         self.chats, self.decide = chats, decide
         self.http = httpx.Client(base_url=f"https://api.telegram.org/bot{token}/",
-                                 timeout=WAIT_FOR_NEWS + 10, transport=transport)
+                                 timeout=SEND_WITHIN, transport=transport)
+        # Telegram shows this with every call, so nobody else can press our buttons.
+        self.secret = hashlib.sha256(f"webhook:{token}".encode()).hexdigest()
         self.stopped = threading.Event()
 
-    def call(self, method, **details):
+    def call(self, method, wait=SEND_WITHIN, **details):
         """Returns Telegram's answer, or None. Never logs the address: it contains the token."""
         try:
-            answer = self.http.post(method, json=details).json()
+            answer = self.http.post(method, json=details, timeout=wait).json()
         except (httpx.HTTPError, ValueError) as error:
             log.warning("Telegram %s failed: %s", method, type(error).__name__)
             return None
@@ -97,19 +104,27 @@ class Telegram:
         """Ask Telegram for news until the server stops. Runs in its own thread."""
         after = 0
         while not self.stopped.is_set():
-            updates = self.call("getUpdates", offset=after, timeout=WAIT_FOR_NEWS,
-                                allowed_updates=["message", "callback_query"])
+            updates = self.call("getUpdates", wait=WAIT_FOR_NEWS + 10, offset=after, timeout=WAIT_FOR_NEWS,
+                                allowed_updates=NEWS)
             if updates is None:
                 self.stopped.wait(RETRY_AFTER)
                 continue
             for update in updates:
                 after = update["update_id"] + 1
-                try:
-                    self.handle(update)
-                except Exception:  # one strange message must not stop the alerts
-                    log.exception("Could not handle a Telegram message")
+                self.receive(update)
 
-    def start(self):
+    def receive(self, update):
+        try:
+            self.handle(update)
+        except Exception:  # one strange message must not stop the alerts
+            log.exception("Could not handle a Telegram message")
+
+    def start(self, public_url=""):
+        """Online, ask Telegram to call us, because Cloud Run sleeps. On the laptop, ask for news."""
+        if public_url:
+            self.call("setWebhook", url=f"{public_url}/api/v1/telegram", secret_token=self.secret,
+                      allowed_updates=NEWS)
+            return
         threading.Thread(target=self.listen, daemon=True, name="telegram").start()
 
     def stop(self):
