@@ -13,7 +13,7 @@ class GcpStorage:
     def __init__(self, project, bucket, database=None, files=None):
         database = database or firestore.Client(project=project)
         self.records = database.collection("records")
-        self.readings = database.collection("readings")
+        self.database = database
         self.bucket = (files or storage.Client(project=project)).bucket(bucket)
 
     def _save_record(self, name, record):
@@ -23,12 +23,17 @@ class GcpStorage:
         found = self.records.document(name).get()
         return json.loads(found.to_dict()["json"]) if found.exists else None
 
-    def save_reading(self, received_at, message, cleaned):
-        self.readings.add({"received_at": received_at, "message": json.dumps(message),
-                           "cleaned": json.dumps(cleaned)})
+    def _readings(self, device_id):
+        return self.database.collection(f"readings-{device_id}")
 
-    def latest_reading(self):
-        newest = self.readings.order_by("received_at", direction="DESCENDING").limit(1)
+    def save_reading(self, received_at, message, cleaned):
+        self._readings(message["device_id"]).add(
+            {"received_at": received_at, "message": json.dumps(message),
+             "cleaned": json.dumps(cleaned)})
+
+    def latest_reading(self, device_id):
+        newest = self._readings(device_id).order_by(
+            "received_at", direction="DESCENDING").limit(1)
         for found in newest.stream():
             row = found.to_dict()
             return {"received_at": row["received_at"], "message": json.loads(row["message"]),
@@ -62,17 +67,17 @@ class GcpStorage:
         return [{"id": c["id"], "type": c["type"], "value": c["value"]}
                 for c in self._commands()["waiting"] if c["device_id"] == device_id]
 
-    def save_twin(self, record):
-        self._save_record("twin", record)
+    def save_twin(self, device_id, record):
+        self._save_record(f"twin-{device_id}", record)
 
-    def load_twin(self):
-        return self._load_record("twin")
+    def load_twin(self, device_id):
+        return self._load_record(f"twin-{device_id}")
 
-    def save_trap(self, record):
-        self._save_record("trap", record)
+    def save_trap(self, device_id, record):
+        self._save_record(f"trap-{device_id}", record)
 
-    def load_trap(self):
-        return self._load_record("trap")
+    def load_trap(self, device_id):
+        return self._load_record(f"trap-{device_id}")
 
     def save_photo(self, photo_id, steps):
         for step, picture in steps.items():

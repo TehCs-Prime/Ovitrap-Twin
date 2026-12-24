@@ -9,6 +9,8 @@ Sources
   Valdez:   Valdez et al. 2017, arXiv 1711.07164, equation S2 and Table S3
   Mordecai: Mordecai et al. 2017, doi 10.1371/journal.pntd.0005568, S2 Text, Table B
   Schmidt:  Schmidt et al. 2018, doi 10.1186/s13071-018-2808-6, Additional file 3
+  Magori:   Magori et al. 2009, doi 10.1371/journal.pntd.0000508: growth adds up until a stage is
+            complete (method only, used in TrapEggs)
 """
 import math
 
@@ -34,16 +36,24 @@ def growth_rate(temperature, r, ha, hh, half):
             / (1 + math.exp(hh / gas * (1 / half - 1 / kelvin))))
 
 
+# r, ha, hh, half for each stage (Valdez, Table S3)
+GROWTH_NUMBERS = {
+    "egg": (0.24, 10798, 100000, 14184),
+    "larva": (0.2088, 26018, 55990, 304.6),
+    "pupa": (0.384, 14931, -472379, 148),
+}
+
+
 def egg_growth(t):
-    return growth_rate(t, 0.24, 10798, 100000, 14184)
+    return growth_rate(t, *GROWTH_NUMBERS["egg"])
 
 
 def larva_growth(t):
-    return growth_rate(t, 0.2088, 26018, 55990, 304.6)
+    return growth_rate(t, *GROWTH_NUMBERS["larva"])
 
 
 def pupa_growth(t):
-    return growth_rate(t, 0.384, 14931, -472379, 148)
+    return growth_rate(t, *GROWTH_NUMBERS["pupa"])
 
 
 def briere(t, c, low, high):
@@ -187,6 +197,9 @@ def describe_change(percent):
 # --- The eggs in our own trap --------------------------------------------------
 
 ALERT_DAYS = 1  # our choice: advise draining 1 day before hatching, so staff have time to act
+# At this steady water temperature the formulas give the first pupa soonest (6.3 days). Time without
+# a usable water temperature is counted as this warm, so a broken sensor drains the trap early.
+FASTEST_WATER = 33.0
 STAGES = ("egg", "larva", "pupa", "adult")
 GROWTH = (egg_growth, larva_growth, pupa_growth)
 
@@ -224,6 +237,12 @@ class TrapEggs:
             rate = GROWTH[int(self.grown)](water)
             self.grown = min(3.0, self.grown + HOUR * step * rate)
             hours -= step
+
+    def days_to_pupa(self):
+        """Days until the first pupa if the water stays as it is now."""
+        water = FASTEST_WATER if self.water is None else self.water
+        egg_left, larva_left = max(1 - self.grown, 0), min(max(2 - self.grown, 0), 1)
+        return egg_left / egg_growth(water) + larva_left / larva_growth(water)
 
     def add_count(self, eggs):
         self.count = eggs

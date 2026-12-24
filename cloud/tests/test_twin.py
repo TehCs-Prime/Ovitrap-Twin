@@ -1,7 +1,7 @@
 import pytest
 
 from app import twin
-from app.twin import TrapEggs, Twin
+from app.twin import FASTEST_WATER, TrapEggs, Twin
 
 NORMAL = (27.3, 27.3, 85)  # Penang average, 2016-2025, water assumed as warm as the air
 WEEK = 7 * 24
@@ -113,6 +113,22 @@ def test_time_before_the_photo_counts():
     assert not trap.status()["advise_drain"]
 
 
-def test_five_day_limit_is_before_any_pupa():
-    for water in range(15, 42):
-        assert trap_after(5, water, 1).status()["stage"] in ("egg", "larva")
+def test_first_pupa_comes_soonest_at_the_fastest_water():
+    def days(water):
+        eggs = TrapEggs()
+        eggs.water = water
+        return eggs.days_to_pupa()
+    assert days(FASTEST_WATER) == pytest.approx(min(days(w / 10) for w in range(100, 601)), abs=0.01)
+    assert days(None) == days(FASTEST_WATER)
+
+
+@pytest.mark.parametrize("waters", [[24], [29], [33], [40, 24], [40, 31], [45, 31], [24, 36]])
+def test_limit_is_before_any_pupa_even_if_the_water_changes(waters):
+    """The water has the first temperature for 2 days, then the last one."""
+    eggs = TrapEggs()
+    for hour in range(24 * 30):
+        water = waters[0] if hour < 48 else waters[-1]
+        eggs.grow(water, 1)
+        if eggs.days_to_pupa() <= 1:
+            break
+    assert eggs.grown < 2 and eggs.days_to_pupa() > 0.9  # about a day is still left

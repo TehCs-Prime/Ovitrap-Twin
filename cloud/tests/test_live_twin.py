@@ -37,9 +37,10 @@ def test_change_compares_with_exactly_7_days_ago(record):
 
 def test_chart_starts_at_zero_and_ends_at_the_shown_change(record):
     shown = live_twin.show(record)
-    assert len(shown["adult_history_pct"]) == 169  # 7 days and the hour before them
-    assert shown["adult_history_pct"][0] == 0
-    assert round(shown["adult_history_pct"][-1], 1) == pytest.approx(shown["adult_change_pct"], abs=.1)
+    assert len(shown["history_pct"]["adult"]) == 169  # 7 days and the hour before them
+    assert list(shown["history_pct"]) == ["egg", "larva", "pupa", "adult"]
+    assert shown["history_pct"]["adult"][0] == 0
+    assert round(shown["history_pct"]["adult"][-1], 1) == pytest.approx(shown["adult_change_pct"], abs=.1)
 
 
 def test_dashboard_opens_without_a_password(server):
@@ -65,8 +66,12 @@ def test_an_hour_uses_the_average_of_its_readings():
     assert a["history"][-1] == pytest.approx(b["history"][-1])
 
 
-def test_real_time_when_not_in_demo_mode():
-    assert Settings("k", demo_mode=False).twin_hours_per_second * 3600 == 1
+def test_the_demo_is_real_use_60_times_faster():
+    demo, real = Settings("k"), Settings("k", demo_mode=False)
+    assert real.twin_hours_per_second * 3600 == 1 and real.interval_s == 15 * 60
+    assert demo.twin_hours_per_second * 60 == 1 and demo.interval_s == 15
+    # One message stands for the same time in both: 15 minutes.
+    assert demo.interval_s * demo.twin_hours_per_second == real.interval_s * real.twin_hours_per_second
 
 
 def test_no_past_weather_means_no_population(server):
@@ -75,7 +80,7 @@ def test_no_past_weather_means_no_population(server):
 
 
 def test_live_readings_are_added_on_top(server, record):
-    server.storage.save_twin(record)
+    server.storage.save_twin("fake-trap-01", record)
     server.run(FakeTrap("normal", seed=1), 5)
     population = server.state()["population"]
     # The first reading only starts the clock. Then 4 gaps of 5 seconds, 1 hour per second.
@@ -85,14 +90,14 @@ def test_live_readings_are_added_on_top(server, record):
 
 @pytest.mark.parametrize("scenario", ["dry", "probe_unplugged"])
 def test_twin_waits_when_the_water_reading_cannot_be_used(server, record, scenario):
-    server.storage.save_twin(record)
+    server.storage.save_twin("fake-trap-01", record)
     server.run(FakeTrap(scenario, seed=1), 5)
     assert server.state()["population"]["trap_hours"] == 0
     assert server.state()["blocked_by"]
 
 
 def test_twin_waits_when_the_air_sensor_fails(server, record):
-    server.storage.save_twin(record)
+    server.storage.save_twin("fake-trap-01", record)
     trap = FakeTrap("normal", seed=1)
     server.run(trap, 1)
     message = trap.build_message()
@@ -105,9 +110,15 @@ def test_twin_waits_when_the_air_sensor_fails(server, record):
 
 
 def test_time_offline_is_left_out(server, record):
-    server.storage.save_twin(record)
+    server.storage.save_twin("fake-trap-01", record)
     trap = FakeTrap("normal", seed=1)
     server.run(trap, 2)
     server.clock.advance(3600)
     server.run(trap, 2)  # the first one only restarts the clock
     assert server.state()["population"]["trap_hours"] == 10
+
+
+def test_climate_chart_shows_the_hours_the_twin_used(record):
+    assert len(live_twin.show(record)["climate"]) == 168
+    live_twin.add_reading(record, (30, 31, 70), 1)
+    assert live_twin.show(record)["climate"][-1] == [30, 31, 70]

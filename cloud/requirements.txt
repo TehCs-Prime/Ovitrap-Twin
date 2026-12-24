@@ -5,6 +5,7 @@ python-dotenv==1.2.4
 google-cloud-firestore==2.34.3
 google-cloud-storage==3.18.2
 httpx==0.29.0
+paho-mqtt==2.1.0
 pytest==9.2.0
 numpy==2.5.5
 opencv-python-headless==5.1.0.95

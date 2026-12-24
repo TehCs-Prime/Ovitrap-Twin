@@ -1,6 +1,6 @@
 """Photo -> egg timing -> alert -> Allow -> drain, with the fake trap.
 
-Demo speed: 1 real second is 1 twin hour, so one round of 5 seconds is 5 twin hours.
+Test speed: 1 real second is 1 twin hour, so one round of 5 seconds is 5 twin hours.
 At the fake trap's 29 C the formulas give hatching after about 3.2 days, or 77 seconds.
 """
 import numpy as np
@@ -15,8 +15,9 @@ WITH_EGGS = to_png(drawn_photo(EGGS))
 NO_EGGS = to_png(drawn_photo())
 
 
-def send_photo(server, picture=WITH_EGGS, headers=STAFF):
-    return server.client.post("/api/v1/photos", files={"image": ("p.png", picture)}, headers=headers)
+def send_photo(server, picture=WITH_EGGS, headers=STAFF, device="fake-trap-01"):
+    return server.client.post("/api/v1/photos", files={"image": ("p.png", picture)},
+                              data={"device_id": device}, headers=headers)
 
 
 def press(server, decision, alert_id=None, headers=STAFF):
@@ -83,11 +84,14 @@ def test_full_loop(server, trap):
     assert "Remove the stick" in ours(server)["alert"]["text"]
     assert trap.led == "red"
 
+    before = ours(server)["serviced_at"]
     press(server, "allow")  # a clean stick is in
+    assert ours(server)["serviced_at"] is None  # not finished until there is water
     server.run(trap, 4)
     state = ours(server)
     assert (state["phase"], state["eggs"], state["alert"]) == ("IDLE", None, None)
-    assert state["days_to_safety_drain"] > 4  # a new 5 days
+    assert state["days_to_safety_drain"] > 4  # the limit started again
+    assert state["serviced_at"] > before and state["days_since_service"] < 1
     assert trap.led == "green"
 
 
@@ -112,16 +116,45 @@ def test_wait_reminds_after_hatching_and_never_moves_the_limit(server, alerted):
     server.run(alerted, 4)
     assert ours(server)["alert"]["kind"] == "hatched"
     press(server, "wait")
-    server.run(alerted, 10)
+    server.run(alerted, 14)
     assert alerted.drain_state != "closed"
-    assert ours(server)["drain_reason"] == "5-day safety limit"
+    assert ours(server)["drain_reason"].startswith("safety limit")
 
 
-def test_drains_at_the_limit_without_photo_or_staff(server, trap):
-    server.run(trap, 22)  # 120 seconds after the first reading
-    assert trap.drain_state == "closed"
+def hours_until_drained(server, trap, scenario):
+    """Twin hours from the first reading. The trap keeps this scenario from then on."""
+    server.run(trap, 1)
+    trap.scenario = scenario
+    for rounds in range(1, 100):
+        server.run(trap, 1)
+        if trap.drain_state != "closed":
+            return rounds * 5
+    raise AssertionError("never drained")
+
+
+@pytest.mark.parametrize("scenario, days", [("cool", 9.4), ("normal", 6.0), ("probe_unplugged", 5.3)])
+def test_limit_follows_the_water_without_photo_or_staff(server, scenario, days):
+    """1 day before the first pupa. A failed probe counts as the fastest growth, so it is early."""
+    first = "normal" if scenario == "probe_unplugged" else scenario
+    hours = hours_until_drained(server, FakeTrap(first, seed=1), scenario)
+    assert hours / 24 == pytest.approx(days, abs=0.4)
+
+
+def test_limit_counts_time_offline_as_the_fastest_growth(server, trap):
+    server.clock.advance(5 * 24)  # 5 twin days of silence
+    assert ours(server)["days_to_safety_drain"] < 1.2  # it keeps counting down on the page
     server.run(trap, 3)
-    assert trap.drain_state == "draining"
+    assert trap.drain_state != "closed"
+
+
+def test_a_trap_filled_before_this_rule_still_drains(server, trap):
+    record = server.storage.load_trap("fake-trap-01")
+    for name in ("limit", "limit_until", "limit_guessed"):
+        del record[name]
+    server.storage.save_trap("fake-trap-01", record)
+    assert ours(server)["days_to_safety_drain"] > 0
+    server.run(trap, 30)
+    assert trap.drain_state != "closed"
 
 
 def test_only_staff_with_the_password_can_act(server, alerted):
@@ -140,7 +173,7 @@ def test_an_old_or_unknown_alert_cannot_drain(server, alerted):
 
 def test_stuck_drain_is_reported(server):
     trap = FakeTrap("drain_stuck", seed=1)
-    server.run(trap, 25)
+    server.run(trap, 31)
     server.run(trap, 26)
     state = ours(server)
     assert state["phase"] == "FAILED" and trap.led == "red"
@@ -163,7 +196,7 @@ def test_failed_probe_with_eggs_asks_staff_and_the_limit_still_drains(server, tr
     state = ours(server)
     assert any("Cannot time the eggs" in text for text in state["attention"])
     assert state["missed_hours"] == 30 and trap.led == "red"
-    server.run(trap, 18)
+    server.run(trap, 21)
     assert trap.drain_state != "closed"
 
 
@@ -176,4 +209,32 @@ def test_trap_that_drained_itself_while_offline(server, trap):
 
 def test_restart_keeps_the_alert(server, alerted, tmp_path):
     from app.storage.local import LocalStorage
-    assert LocalStorage(tmp_path).load_trap()["alert"]["id"] == ours(server)["alert"]["id"]
+    assert LocalStorage(tmp_path).load_trap("fake-trap-01")["alert"]["id"] == ours(server)["alert"]["id"]
+
+
+def ask_photo(server, headers=STAFF, device="fake-trap-01"):
+    return server.client.post("/api/v1/capture", data={"device_id": device}, headers=headers)
+
+
+def test_photo_request_waits_for_the_phone_and_ends_with_the_photo(server, trap):
+    assert ours(server)["photo_request"] is None
+    assert ask_photo(server).status_code == 200
+    first = ours(server)["photo_request"]
+    server.run(trap, 2)  # readings do not remove it
+    assert first and ours(server)["photo_request"] == first
+    send_photo(server)
+    assert ours(server)["photo_request"] is None
+    ask_photo(server)
+    assert ours(server)["photo_request"] not in (None, first)
+
+
+def test_an_old_photo_request_is_forgotten(server, trap):
+    ask_photo(server)
+    server.clock.advance(61)
+    assert ours(server)["photo_request"] is None
+
+
+def test_only_staff_can_ask_for_a_photo_of_a_known_trap(server, trap):
+    assert ask_photo(server, headers={}).status_code == 401
+    assert ask_photo(server, device="other-trap").status_code == 404
+    assert ours(server)["photo_request"] is None

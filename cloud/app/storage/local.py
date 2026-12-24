@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS readings (
     message TEXT NOT NULL,   -- exactly what the trap sent, including raw samples
     cleaned TEXT NOT NULL    -- what the server worked out
 );
+CREATE INDEX IF NOT EXISTS readings_by_trap ON readings (json_extract(message, '$.device_id'), id);
 CREATE TABLE IF NOT EXISTS commands (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT NOT NULL,
@@ -19,7 +20,7 @@ CREATE TABLE IF NOT EXISTS commands (
     done INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS records (
-    name TEXT PRIMARY KEY,   -- 'twin' or 'trap', each as it is now
+    name TEXT PRIMARY KEY,   -- 'twin-<device id>' or 'trap-<device id>', each as it is now
     record TEXT NOT NULL
 );
 """
@@ -55,9 +56,11 @@ class LocalStorage:
                 (received_at, json.dumps(message), json.dumps(cleaned)),
             )
 
-    def latest_reading(self):
+    def latest_reading(self, device_id):
         with self._open() as db:
-            row = db.execute("SELECT * FROM readings ORDER BY id DESC LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT * FROM readings WHERE json_extract(message, '$.device_id') = ? "
+                "ORDER BY id DESC LIMIT 1", (device_id,)).fetchone()
         if row is None:
             return None
         return {
@@ -76,21 +79,21 @@ class LocalStorage:
             row = db.execute("SELECT record FROM records WHERE name = ?", (name,)).fetchone()
         return json.loads(row["record"]) if row else None
 
-    def save_twin(self, record):
-        self._save_record("twin", record)
+    def save_twin(self, device_id, record):
+        self._save_record(f"twin-{device_id}", record)
 
-    def load_twin(self):
-        return self._load_record("twin")
+    def load_twin(self, device_id):
+        return self._load_record(f"twin-{device_id}")
 
-    def save_trap(self, record):
-        self._save_record("trap", record)
+    def save_trap(self, device_id, record):
+        self._save_record(f"trap-{device_id}", record)
 
-    def load_trap(self):
-        return self._load_record("trap")
+    def load_trap(self, device_id):
+        return self._load_record(f"trap-{device_id}")
 
     def save_photo(self, photo_id, steps):
         folder = self.photos / photo_id
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for step, picture in steps.items():
             (folder / f"{step}.png").write_bytes(picture)
 

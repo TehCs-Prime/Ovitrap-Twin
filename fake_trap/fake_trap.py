@@ -1,16 +1,19 @@
 """A pretend ESP32. It sends the same messages as the real trap.
 
-Example: python fake_trap/fake_trap.py --scenario normal
+Example: python fake_trap/fake_trap.py --scenario normal --mqtt 127.0.0.1
 """
 import argparse
+import json
 import math
 import os
+import queue
 import random
 import time
 from pathlib import Path
 from statistics import median
 
 import httpx
+import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 
 # scenario: (water temperature in C, water level sensor value)
@@ -48,7 +51,9 @@ class FakeTrap:
         self.random = random.Random(seed)
         self.water_temp, self.level = SCENARIOS[scenario]
         self.full_level = self.level
+        self.air_temp, self.humidity = AIR_TEMP_C, 75
         self.uptime_s = 0.0
+        self.interval_s = 5  # the server's answer changes it
         self.seq = 0
         self.led = "off"
         self.drain_state = "closed"
@@ -87,16 +92,22 @@ class FakeTrap:
 
     def read_sensors(self):
         in_water = self.level > 500
-        temp = self.water_temp if in_water else AIR_TEMP_C
-        temp += 0.5 * math.sin(self.uptime_s / 60)  # slow, small change
+        temp = self.water_temp if in_water else self.air_temp
+        # The same as the real trap: every measurement since the last message is sent.
+        slow = self.interval_s > 60 and self.drain_state != "draining"
+        every = 60 if slow else 1
+        many = max(3, min(self.interval_s // every, 50))
+        few = many if slow else max(3, many // 2)  # the DHT11 needs 2 seconds for each value
+        water = [round(temp + 0.5 * math.sin((self.uptime_s - every * ago) / 60)  # small change
+                       + self.random.uniform(-0.1, 0.1), 1) for ago in reversed(range(many))]
         raw = {
-            "water_temp_c": self._samples(temp, 0.1, 5, 1),
-            "air_temp_c": self._samples(AIR_TEMP_C, 0.5, 3, 0),
-            "humidity_pct": self._samples(75, 1, 3, 0),
+            "water_temp_c": water,
+            "air_temp_c": self._samples(self.air_temp, 0.5, few, 0),
+            "humidity_pct": self._samples(self.humidity, 1, few, 0),
             "water_level_adc": [int(v) for v in self._samples(self.level, 15, 5, 0)],
         }
         if self.scenario == "probe_unplugged":
-            raw["water_temp_c"] = [-127.0] * 5
+            raw["water_temp_c"] = [-127.0] * many
         elif self.seq % 5 == 0:
             raw["water_temp_c"][2] = -127.0  # one bad sample now and then, as in real life
         return raw
@@ -116,42 +127,78 @@ class FakeTrap:
         }
 
 
+def http_link(url, trap):
+    """Send straight to the server. Returns a function: message -> list of replies."""
+    client = httpx.Client(base_url=url, timeout=10,
+                          headers={"X-Device-Key": os.getenv("DEVICE_KEY", "")})
+
+    def exchange(message, wait):
+        end = time.monotonic() + wait
+        try:
+            reply = client.post("/api/v1/readings", json=message)
+            reply.raise_for_status()
+            yield reply.json()
+        except httpx.HTTPStatusError as error:
+            print(f"#{trap.seq} refused: {error.response.status_code} {error.response.text}")
+        except httpx.HTTPError as error:
+            print(f"#{trap.seq} cannot reach the server: {error}")
+        time.sleep(max(0, end - time.monotonic()))
+    return exchange
+
+
+def mqtt_link(host, trap):
+    """Send through the MQTT broker, like the real trap. Replies can come at any time."""
+    replies = queue.Queue()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if os.getenv("MQTT_USER"):
+        client.username_pw_set(os.getenv("MQTT_USER"), os.getenv("MQTT_PASSWORD"))
+    client.on_connect = lambda c, *_: c.subscribe(f"ovitrap/{trap.device_id}/commands", qos=1)
+    client.on_message = lambda c, _, message: replies.put(json.loads(message.payload))
+    client.connect(host)
+    client.loop_start()
+
+    def exchange(message, wait):
+        end = time.monotonic() + wait
+        client.publish(f"ovitrap/{trap.device_id}/readings", json.dumps(message), qos=1)
+        while (left := end - time.monotonic()) > 0:
+            try:
+                yield replies.get(timeout=left)
+            except queue.Empty:
+                return
+    return exchange
+
+
 def main():
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=SCENARIOS, default="normal")
-    parser.add_argument("--url", default="http://127.0.0.1:8000")
+    parser.add_argument("--device-id", default="fake-trap-01")
+    parser.add_argument("--mqtt", metavar="BROKER", help="send through this MQTT broker")
+    parser.add_argument("--url", default="http://127.0.0.1:8000", help="without --mqtt")
     parser.add_argument("--count", type=int, default=0, help="stop after this many readings (0 = never)")
     args = parser.parse_args()
 
-    trap = FakeTrap(args.scenario)
-    headers = {"X-Device-Key": os.getenv("DEVICE_KEY", "")}
-    interval, last = 5, time.monotonic()
+    trap = FakeTrap(args.scenario, args.device_id)
+    exchange = mqtt_link(args.mqtt, trap) if args.mqtt else http_link(args.url, trap)
+    last = time.monotonic()
     print(f"Fake trap, scenario: {args.scenario}. Press Ctrl+C to stop.")
 
-    with httpx.Client(base_url=args.url, headers=headers, timeout=10) as client:
-        while not args.count or trap.seq < args.count:
-            now = time.monotonic()
-            trap.tick(now - last)
-            last = now
-            if trap.is_silent():
-                print("Offline: sending nothing")
-                if args.count:
-                    break
-            else:
-                message = trap.build_message()
-                try:
-                    reply = client.post("/api/v1/readings", json=message)
-                    reply.raise_for_status()
-                    body = reply.json()
-                    interval = body["interval_s"]
-                    trap.run_commands(body["commands"])
-                    print(f"#{trap.seq} {message['clean']} drain={trap.drain_state} led={trap.led}")
-                except httpx.HTTPStatusError as error:
-                    print(f"#{trap.seq} refused: {error.response.status_code} {error.response.text}")
-                except httpx.HTTPError as error:
-                    print(f"#{trap.seq} cannot reach the server: {error}")
-            time.sleep(interval)
+    while not args.count or trap.seq < args.count:
+        now = time.monotonic()
+        trap.tick(now - last)
+        last = now
+        if trap.is_silent():
+            print("Offline: sending nothing")
+            if args.count:
+                break
+            time.sleep(trap.interval_s)
+            continue
+        message = trap.build_message()
+        print(f"#{trap.seq} {message['clean']}")
+        for reply in exchange(message, trap.interval_s):
+            trap.interval_s = reply["interval_s"]
+            trap.run_commands(reply["commands"])
+            print(f"  reply: drain={trap.drain_state} led={trap.led}")
 
 
 if __name__ == "__main__":

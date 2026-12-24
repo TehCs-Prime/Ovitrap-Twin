@@ -84,11 +84,14 @@ def storage(request, tmp_path):
 
 
 def test_newest_reading(storage):
-    assert storage.latest_reading() is None
-    for second in (1, 2):
-        storage.save_reading(f"2026-12-28T10:00:0{second}+08:00", {"seq": second}, {"x": None})
-    assert storage.latest_reading() == {"received_at": "2026-12-28T10:00:02+08:00",
-                                        "message": {"seq": 2}, "cleaned": {"x": None}}
+    assert storage.latest_reading("a") is None
+    for second, device in enumerate("aab", start=1):
+        storage.save_reading(f"2026-12-28T10:00:0{second}+08:00",
+                             {"device_id": device, "seq": second}, {"x": None})
+    assert storage.latest_reading("a") == {"received_at": "2026-12-28T10:00:02+08:00",
+                                           "message": {"device_id": "a", "seq": 2},
+                                           "cleaned": {"x": None}}
+    assert storage.latest_reading("b")["message"]["seq"] == 3
 
 
 def test_commands(storage):
@@ -110,11 +113,12 @@ def test_commands(storage):
 
 def test_records(storage):
     for save, load in ((storage.save_twin, storage.load_twin), (storage.save_trap, storage.load_trap)):
-        assert load() is None
-        save({"history": [{"egg": 1.5}], "nothing": None})
-        assert load() == {"history": [{"egg": 1.5}], "nothing": None}
-    storage.save_trap(None)
-    assert storage.load_trap() is None and storage.load_twin()
+        assert load("a") is None
+        save("a", {"history": [{"egg": 1.5}], "nothing": None})
+        assert load("a") == {"history": [{"egg": 1.5}], "nothing": None}
+        assert load("b") is None
+    storage.save_trap("a", None)
+    assert storage.load_trap("a") is None and storage.load_twin("a")
 
 
 def test_photos(storage):

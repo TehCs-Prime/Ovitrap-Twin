@@ -2,6 +2,9 @@ import copy
 
 import pytest
 
+from fake_trap import FakeTrap
+from test_drain import send_photo
+
 # The agreed example message.
 EXAMPLE = {
     "device_id": "trap-01", "seq": 1042, "uptime_ms": 5210000,
@@ -29,13 +32,13 @@ def test_example_message_and_reply(server):
 
 def test_raw_message_is_stored_unchanged(server):
     server.post(EXAMPLE)
-    assert server.storage.latest_reading()["message"] == EXAMPLE
+    assert server.storage.latest_reading("trap-01")["message"] == EXAMPLE
 
 
 @pytest.mark.parametrize("key", ["", "wrong"])
 def test_wrong_key_is_refused_and_not_stored(server, key):
     assert server.post(EXAMPLE, key=key).status_code == 401
-    assert server.storage.latest_reading() is None
+    assert server.storage.latest_reading("trap-01") is None
 
 
 @pytest.mark.parametrize("change", [
@@ -44,7 +47,7 @@ def test_wrong_key_is_refused_and_not_stored(server, key):
 ])
 def test_wrong_format_is_refused(server, change):
     assert server.post(copy.deepcopy(EXAMPLE) | change).status_code == 422
-    assert server.storage.latest_reading() is None
+    assert server.storage.latest_reading("trap-01") is None
 
 
 def test_command_repeats_until_done(server):
@@ -69,4 +72,28 @@ def test_command_repeats_until_done(server):
 def test_data_survives_a_restart(server, tmp_path):
     from app.storage.local import LocalStorage
     server.post(EXAMPLE)
-    assert LocalStorage(tmp_path).latest_reading()["message"]["seq"] == 1042
+    assert LocalStorage(tmp_path).latest_reading("trap-01")["message"]["seq"] == 1042
+
+
+def test_the_working_on_the_page_gives_the_same_answer_as_the_twin(server):
+    from app import twin
+    trap = FakeTrap("normal", seed=1)
+    server.run(trap, 2)
+    send_photo(server)
+    server.run(trap, 6)
+    state = server.state()
+    clock, growth = state["working"]["egg_clock"], state["working"]["growth"]
+    curve = {point["water"]: point for point in state["working"]["growth_curve"]}
+    assert curve[24]["egg"] == round(100 * twin.egg_growth(24), 1)
+    days = (100 - clock["grown_pct"]) / clock["per_day_pct"]
+    assert days == pytest.approx(state["our_trap"]["days_to_hatch"], abs=0.1)
+    # Without gaps both egg clocks agree: egg days left + larva days - 1 = days to the safety drain.
+    safety = days + growth["larva"]["days"] - state["working"]["pupa_margin_days"]
+    assert safety == pytest.approx(state["our_trap"]["days_to_safety_drain"], abs=0.3)
+    assert growth["egg"]["days"] == pytest.approx(100 / growth["egg"]["per_day_pct"], abs=0.1)
+
+
+@pytest.mark.parametrize("scenario", ["probe_unplugged", "dry"])
+def test_no_growth_rate_without_a_water_temperature(server, scenario):
+    server.run(FakeTrap(scenario, seed=1), 2)
+    assert server.state()["working"]["growth"] is None

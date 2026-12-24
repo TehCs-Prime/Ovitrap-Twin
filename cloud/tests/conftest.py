@@ -25,12 +25,22 @@ class Clock:
         self.time += timedelta(seconds=seconds)
 
 
+class TestSpeed(Settings):
+    """1 second is 1 hour and a reading every 5 seconds, so that most tests stay short.
+
+    The real demo speed has its own tests in test_interval.py and test_skip.py.
+    """
+    __test__ = False  # not a test, for pytest
+    interval_s = 5
+    twin_hours_per_second = 1
+
+
 class Server:
     """The app with its own empty data folder and a clock the test controls."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, speed=TestSpeed, **settings):
         self.clock = Clock()
-        self.app = create_app(Settings(device_key="test-key", staff_password="test-staff", data_dir=folder), now=self.clock)
+        self.app = create_app(speed(device_key="test-key", staff_password="test-staff", data_dir=folder, **settings), now=self.clock)
         self.storage = self.app.state.storage
         self.client = TestClient(self.app)
 

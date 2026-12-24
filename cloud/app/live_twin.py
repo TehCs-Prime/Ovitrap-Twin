@@ -15,6 +15,7 @@ def _next_hour(record, twin, reading):
     record["twin_time"] = time.isoformat()
     # The last 7 days, plus the hour just before them to compare with.
     record["history"] = [*record["history"], twin.stages()][-(WEEK + 1):]
+    record["climate"] = [*record.get("climate", []), [round(v, 1) for v in reading]][-WEEK:]
 
 
 def start(normal_readings, past_readings, first_hour):
@@ -62,10 +63,12 @@ def show(record):
         "words": describe_change(change["adult"]),
         "stages": {name: {"share_pct": round(100 * now[name] / total, 1),
                           "change_pct": change[name]} for name in now},
-        # Adults in each hour of the last 7 days, compared with 7 days ago.
-        "adult_history_pct": [round(100 * (hour["adult"] / week_ago["adult"] - 1), 2)
-                              for hour in record["history"]],
+        # Each stage in each hour of the last 7 days, compared with 7 days ago.
+        "history_pct": {name: [round(100 * (hour[name] / week_ago[name] - 1), 2)
+                               for hour in record["history"]] for name in now},
         "normal_change_pct": NORMAL_CHANGE,
+        # (water, air, humidity) that the twin used in each of the last 7 days' hours.
+        "climate": record.get("climate", []),
         "twin_time": record["twin_time"],
         "past_weather_hours": record["past_hours"],
         "trap_hours": record["trap_hours"],
