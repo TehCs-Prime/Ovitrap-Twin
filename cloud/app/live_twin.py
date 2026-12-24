@@ -24,13 +24,21 @@ def start(normal_readings, past_readings, first_hour):
     record = {
         "twin_time": first_hour.isoformat(),
         "history": [twin.stages()],
-        "past_hours": len(past_readings),
+        "past_hours": 0,
         "trap_hours": 0,
         "part_hour": 0.0,          # how much of the current hour has been measured
         "part_sum": [0.0, 0.0, 0.0],  # readings in that part, for the hour's average
     }
+    record["twin"] = twin.save()
+    return add_past(record, past_readings)
+
+
+def add_past(record, past_readings):
+    """Add hours of past weather to a record that has no trap readings yet."""
+    twin = Twin.load(record["twin"])
     for reading in past_readings:
         _next_hour(record, twin, reading)
+    record["past_hours"] += len(past_readings)
     record["twin"] = twin.save()
     return record
 
