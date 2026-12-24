@@ -144,7 +144,8 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
                 storage.add_command(device, type, value)
             save_trap(device, record, later)
         if commands and settings.mqtt_host:
-            later(push, settings, device, reply_for(device))
+            # Before the answer to staff: Cloud Run slows the server down once it has answered.
+            push(settings, device, reply_for(device))
         return True
 
     def decide_from_phone(alert_id, decision, who):
@@ -236,7 +237,7 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
             set_led(device_id, record, latest["message"]["led"])
             save_trap(device_id, record, later.add_task)
         if settings.mqtt_host:
-            later.add_task(push, settings, device_id, reply_for(device_id))
+            push(settings, device_id, reply_for(device_id))
         return {"ok": True, "skipped_hours": hours}
 
     @app.get("/api/v1/photos/{photo_id}/{step}")

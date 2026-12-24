@@ -24,6 +24,7 @@ class Settings:
     gcp_project: str = ""   # only for STORAGE=gcp
     photo_bucket: str = ""  # only for STORAGE=gcp
     mqtt_host: str = ""     # empty: commands wait for the next reading
+    mqtt_port: int = 1883   # 8883: encrypted, for our broker VM
     mqtt_user: str = ""     # empty: the broker needs no password
     mqtt_password: str = ""
     telegram_token: str = ""  # empty: no phone alerts
@@ -57,6 +58,7 @@ def load_settings() -> Settings:
         gcp_project=os.getenv("GCP_PROJECT", ""),
         photo_bucket=os.getenv("PHOTO_BUCKET", ""),
         mqtt_host=os.getenv("MQTT_HOST", ""),
+        mqtt_port=int(os.getenv("MQTT_PORT") or 1883),
         mqtt_user=os.getenv("MQTT_USER", ""),
         mqtt_password=os.getenv("MQTT_PASSWORD", ""),
         telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),

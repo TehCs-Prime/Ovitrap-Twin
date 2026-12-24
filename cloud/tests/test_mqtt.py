@@ -84,6 +84,19 @@ def test_allow_is_pushed_at_once_and_done_only_once(server):
     assert drain_id not in [c["id"] for c in server.storage.pending_commands(trap.device_id)]
 
 
+@pytest.mark.parametrize("port, encrypted", [(8883, True), (1883, False)])
+def test_port_8883_is_encrypted_and_checks_the_broker(monkeypatch, port, encrypted):
+    from app import push
+    from app.models import ReadingReply
+    sent = {}
+    monkeypatch.setattr(push.publish, "single", lambda *args, **more: sent.update(more))
+    push.push(Settings("k", mqtt_host="b", mqtt_port=port), "a",
+              ReadingReply(ok=True, server_time="", interval_s=5, commands=[]))
+    assert sent["port"] == port and bool(sent["tls"]) == encrypted
+    if encrypted:
+        assert sent["tls"]["ca_certs"].endswith(".pem") and "insecure" not in sent["tls"]
+
+
 def test_a_broker_that_is_down_does_not_break_allow():
     from app.models import ReadingReply
     from app.push import push
