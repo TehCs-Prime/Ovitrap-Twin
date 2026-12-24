@@ -75,3 +75,12 @@ def test_many_eggs_switch_to_the_loose_settings():
     many = few + [(60 + 70 * i, 700) for i in range(4)] + [(60 + 70 * i, 900) for i in range(4)]
     assert count_photo(drawn_photo(few, dirt=[wide]))[0] == 4
     assert count_photo(drawn_photo(many, dirt=[wide]))[0] > 12
+
+
+def test_a_scan_does_not_take_a_shape_at_the_side_for_a_stick():
+    photo = drawn_photo([])
+    at_the_side = np.roll(photo, -int(np.flatnonzero((photo != photo[0, 0]).any(axis=(0, 2)))[0]), axis=1)
+    assert find_stick(photo, scanned=True) is not None
+    assert find_stick(at_the_side, scanned=True) is None
+    photo[1800:] = (20, 20, 20)  # a dark table under the stick, as wide as the photo
+    assert find_stick(photo, scanned=True) is not None

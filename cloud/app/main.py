@@ -186,10 +186,11 @@ def create_app(settings: Settings, now=malaysia_now) -> FastAPI:
         return reply_for(reading.device_id)
 
     @app.post("/api/v1/photos", dependencies=[Depends(staff_only)])
-    def receive_photo(image: UploadFile, device_id: Annotated[str, Form()]):
+    def receive_photo(image: UploadFile, device_id: Annotated[str, Form()],
+                      scanned: Annotated[bool, Form()] = False):
         live_trap(device_id)
         try:
-            eggs, steps = count_photo(read_photo(image.file.read()))
+            eggs, steps = count_photo(read_photo(image.file.read()), scanned)
         except PhotoProblem as problem:
             raise HTTPException(422, str(problem))
         photo_id = uuid4().hex

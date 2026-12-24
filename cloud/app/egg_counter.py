@@ -44,10 +44,11 @@ LOOSE = Settings(window=41, dark=0.35, darkest=0.5, min_area=35, max_area=800, m
 MANY_EGGS = 10
 
 
-def find_stick(photo):
+def find_stick(photo, scanned=False):
     """Step 1. Find the stick and return it upright, always STICK_WIDTH pixels wide.
 
     Returns the straightened stick and a mask that is 1 on the wood, or None if there is no stick.
+    scanned: nobody aimed this photo, so a shape at the side, like a table edge, is not a stick.
     """
     scale = 800 / max(photo.shape[:2])
     small = cv2.resize(photo, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
@@ -78,6 +79,8 @@ def find_stick(photo):
     good = np.abs(right - left - usual) < 0.1 * usual
     if good.sum() < 2 * usual or usual > 0.7 * width:
         return None  # not a long, narrow, upright shape
+    if scanned and (np.median(left[good]) <= edge or np.median(right[good]) >= width - edge):
+        return None  # its long sides must be inside the photo. What is under the stick may be wider
     left_line = np.polyfit(rows[good], left[good], 1)
     right_line = np.polyfit(rows[good], right[good], 1)
 
@@ -202,9 +205,9 @@ def count_with(stick, area, s):
     return sum(spot["eggs"] for spot in eggs), eggs, labels
 
 
-def count_photo(photo):
+def count_photo(photo, scanned=False):
     """The whole job. Returns the egg count and a picture of each step, in order."""
-    found = find_stick(photo)
+    found = find_stick(photo, scanned)
     if found is None:
         raise PhotoProblem("No stick found. Keep it upright on a plain, different colour background")
     stick, mask = found
