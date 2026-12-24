@@ -32,7 +32,7 @@
 const int WATER_PROBE = 4, DHT_PIN = 27, LEVEL_SIGNAL = 34, LEVEL_POWER = 25, SERVO = 13;
 const int RED = 18, BLUE = 19, GREEN = 21;
 
-// Set these three on the real trap (IMPLEMENTATION.md, section 13).
+// Set these three on the real trap (README.md, "Set up the trap").
 const float DRY_BELOW = 500;  // keep the same as LEVEL_DRY_BELOW on the server
 const int TUBE_UP = 0, TUBE_DOWN = 90;  // servo degrees
 

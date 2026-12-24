@@ -1,0 +1,6 @@
+* text=auto
+*.png binary
+*.jpg binary
+*.pdf binary
+# Runs on Linux, which does not accept Windows line ends
+*.sh text eol=lf

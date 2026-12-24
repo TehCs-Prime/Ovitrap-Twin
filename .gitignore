@@ -1,0 +1,32 @@
+# Secrets
+.env
+.env.*
+!.env.example
+secrets.h
+*.pem
+# Public certificate of our broker, not a secret
+!cloud/app/broker_ca.pem
+*service-account*.json
+*credentials*.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data and datasets
+data/
+*.db
+*.sqlite3
+
+# Firmware build
+.pio/
+
+# Editor and system
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Dashboard packages
+node_modules/

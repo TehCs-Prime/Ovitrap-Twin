@@ -31,7 +31,7 @@ class Settings:
     public_url: str = ""    # online: Telegram calls this address. Empty: we ask Telegram for news
     telegram_chats: tuple[int, ...] = ()  # the chats that may press Allow and Wait
     demo_mode: bool = True
-    # Placeholders until the real sensor is calibrated (IMPLEMENTATION.md, section 13).
+    # Placeholders until the real sensor is calibrated (README.md, "Set up the trap").
     level_dry_below: int = 500
     level_flooded_above: int = 2800
 
