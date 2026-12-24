@@ -9,8 +9,10 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <time.h>
 
+#include "broker_ca.h"
 #include "rules.h"
 #include "secrets.h"
 
@@ -45,7 +47,11 @@ DHT dht(DHT_PIN, DHT_TYPE);
 Servo tube;
 Preferences memory;
 Trap trap;
+#if MQTT_PORT == 8883
+WiFiClientSecure network;  // encrypted
+#else
 WiFiClient network;
+#endif
 PubSubClient broker(network);
 
 std::vector<float> waterTemp, airTemp, humidity, level;
@@ -221,6 +227,10 @@ void setup() {
     probe.setWaitForConversion(false);  // measure in the background
     probe.requestTemperatures();
 
+#if MQTT_PORT == 8883
+    network.setCACert(BROKER_CA);  // so it only talks to the real broker
+    network.setHandshakeTimeout(MQTT_SOCKET_TIMEOUT);  // seconds, as for every broker answer
+#endif
     broker.setServer(MQTT_HOST, MQTT_PORT);
     broker.setBufferSize(MESSAGE_SIZE);
     broker.setCallback(onAnswer);
