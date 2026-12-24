@@ -67,9 +67,9 @@ def test_growth_cannot_run_away():
 
 
 def test_small_changes_are_normal_and_big_ones_are_not():
-    assert twin.describe_change(2.7) == twin.describe_change(-2.7) == "normal fluctuation"
-    assert twin.describe_change(2.8) == "going up"
-    assert twin.describe_change(-2.8) == "going down"
+    assert twin.describe_change(2.9) == twin.describe_change(-2.9) == "normal fluctuation"
+    assert twin.describe_change(3.0) == "going up"
+    assert twin.describe_change(-3.0) == "going down"
 
 
 def trap_after(days, water, eggs):

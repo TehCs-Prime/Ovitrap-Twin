@@ -3,8 +3,8 @@
 python evaluation/penang_history.py
 
 Weather: Open-Meteo historical weather (https://open-meteo.com/, CC BY 4.0). These are weather
-model estimates, not station or trap readings. There is no past water temperature, so the water
-is assumed to be as warm as the air.
+model estimates, not station or trap readings. There is no past water temperature, so it is
+estimated from the air (see water_from_air).
 """
 import csv
 import json
@@ -28,6 +28,8 @@ WEEK = 7 * 24
 # Weeks left out at the start, while the assumed starting population still matters. 12 weeks is
 # three adult lifetimes of 28 days.
 SETTLING_WEEKS = 12
+# One full day and night. Our choice, because shaded water follows the air slowly.
+WATER_HOURS = 24
 
 
 def download(first_day, last_day):
@@ -36,7 +38,20 @@ def download(first_day, last_day):
         return json.load(reply)["hourly"]
 
 
+def water_from_air(air):
+    """Estimated water temperature: the average air temperature of the last 24 hours.
+
+    Steinhoff et al. 2016 (doi.org/10.1175/EI-D-15-0048.1): in mosquito containers the average water
+    temperature was similar to the air, and in the shade it moved only about 2 C in a day.
+    """
+    total = np.concatenate([[0], np.cumsum(air)])
+    end = np.arange(1, len(air) + 1)
+    start = np.maximum(end - WATER_HOURS, 0)  # the first hours have fewer values
+    return (total[end] - total[start]) / (end - start)
+
+
 def load_weather():
+    """Times, and hourly (water, air, humidity)."""
     if not WEATHER.exists():
         hourly = download("2016-01-01", "2025-12-31")
         WEATHER.parent.mkdir(exist_ok=True)
@@ -47,8 +62,9 @@ def load_weather():
                                  hourly["relative_humidity_2m"]))
     with WEATHER.open(newline="") as file:
         rows = list(csv.DictReader(file))
-    return [r["time"] for r in rows], np.array(
-        [[float(r["air_temp_c"]), float(r["air_temp_c"]), float(r["humidity_pct"])] for r in rows])
+    air = np.array([float(r["air_temp_c"]) for r in rows])
+    humidity = np.array([float(r["humidity_pct"]) for r in rows])
+    return [r["time"] for r in rows], np.column_stack([water_from_air(air), air, humidity])
 
 
 if __name__ == "__main__":

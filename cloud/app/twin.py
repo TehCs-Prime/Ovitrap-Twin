@@ -24,7 +24,7 @@ NEW_ADULT, LAYING_ADULT = 3 * STEPS, 3 * STEPS + 1  # new adults have not laid e
 FEMALE_SHARE = 0.5  # our choice: half of the adults are female
 # Weekly change in adults, in %. Found from 353 weeks of past Penang weather, 2016-2022, with natural
 # breaks (evaluation/weekly_change_chart.py) and checked on 2023-2025 (evaluation/check_boundary.py).
-NORMAL_CHANGE = 2.7
+NORMAL_CHANGE = 2.9
 
 
 # --- Formulas from the papers -----------------------------------------------
